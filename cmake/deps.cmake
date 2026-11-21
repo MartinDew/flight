@@ -1,0 +1,17 @@
+include(FetchContent)
+
+# atomic_queue: only downloaded if find_package(atomic_queue) fails.
+FetchContent_Declare(
+        atomic_queue
+        GIT_REPOSITORY https://github.com/max0x7ba/atomic_queue.git
+        GIT_TAG v1.9.4
+        GIT_SHALLOW TRUE
+        FIND_PACKAGE_ARGS NAMES atomic_queue CONFIG
+)
+
+FetchContent_MakeAvailable(atomic_queue)
+
+# Upstream's alias is max0x7ba::atomic_queue; a found package may only export atomic_queue.
+if (NOT TARGET max0x7ba::atomic_queue AND TARGET atomic_queue)
+    add_library(max0x7ba::atomic_queue ALIAS atomic_queue)
+endif ()

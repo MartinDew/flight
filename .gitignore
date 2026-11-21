@@ -1,0 +1,118 @@
+# --- Build output ---
+/build/
+/out/
+/bin/
+/cmake-build-*/
+/_build/
+/install/
+
+# --- CMake generated ---
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+CTestTestfile.cmake
+install_manifest.txt
+compile_commands.json
+CMakeUserPresets.json
+Testing/
+DartConfiguration.tcl
+_deps/
+.cmake/
+
+# --- Ninja / Make ---
+.ninja_deps
+.ninja_log
+build.ninja
+rules.ninja
+Makefile
+
+# --- Compiled objects, libraries, binaries ---
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+*.d
+*.gch
+*.pch
+*.pcm
+*.bmi
+*.ifc
+*.gcm
+gcm.cache/
+*.ilk
+*.pdb
+*.exp
+
+# --- Debug / profiling / coverage ---
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+callgrind.out.*
+perf.data*
+vgcore.*
+core
+core.*
+*.dSYM/
+
+# --- Sanitizer / tooling caches ---
+.cache/
+.clangd/
+.ccls-cache/
+compile_flags.txt
+.tidy-cache/
+
+# --- Package managers / xmake ---
+.xmake/
+.xrepo/
+vcpkg_installed/
+conan.lock
+conanbuildinfo.*
+CMakeUserPresets.json
+
+# --- IDEs / editors ---
+.idea/
+*.iml
+.vs/
+.vscode/
+*.code-workspace
+*.sublime-workspace
+*.sublime-project
+.fleet/
+.cproject
+.project
+.settings/
+*.swp
+*.swo
+*~
+\#*\#
+.\#*
+.dir-locals.el
+
+# --- OS cruft ---
+.DS_Store
+.AppleDouble
+.Trash-*
+.directory
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# --- Claude Code ---
+.claude/settings.local.json
+
+# --- Misc ---
+*.log
+*.tmp
+*.bak
+.env
+.env.*
