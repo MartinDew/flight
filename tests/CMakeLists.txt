@@ -1,0 +1,24 @@
+add_executable(flight_scheduler_tests test_scheduler.cpp)
+target_link_libraries(flight_scheduler_tests PRIVATE flight)
+flight_apply_flags(flight_scheduler_tests)
+
+add_test(NAME flight.scheduler COMMAND flight_scheduler_tests)
+set_tests_properties(flight.scheduler PROPERTIES TIMEOUT 120)
+
+# Compile-fail checks: each target is excluded from the normal build, and the test passes only if building it fails.
+# The control target must build, so a broken setup can't make every case pass vacuously.
+foreach (case CONTROL RVALUE_REFERENCE NON_MOVABLE SPAWN_WITH_RESULT)
+    string(TOLOWER ${case} name)
+    set(target flight_compile_fail_${name})
+    add_executable(${target} EXCLUDE_FROM_ALL compile_fail.cpp)
+    target_link_libraries(${target} PRIVATE flight)
+    if (NOT case STREQUAL "CONTROL")
+        target_compile_definitions(${target} PRIVATE FLIGHT_CF_${case})
+    endif ()
+    add_test(NAME flight.compile_fail.${name}
+            COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>)
+    set_tests_properties(flight.compile_fail.${name} PROPERTIES RUN_SERIAL TRUE)
+    if (NOT case STREQUAL "CONTROL")
+        set_tests_properties(flight.compile_fail.${name} PROPERTIES WILL_FAIL TRUE)
+    endif ()
+endforeach ()
