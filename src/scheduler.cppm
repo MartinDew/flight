@@ -23,10 +23,10 @@ public:
 	struct ScheduleAwaiter {
 		Scheduler& scheduler;
 
-		bool await_ready() const noexcept { return false; }
+		inline bool await_ready() const noexcept { return false; }
 		// A full queue on a worker returns false, so the coroutine keeps running inline instead of blocking.
-		bool await_suspend(std::coroutine_handle<> caller) { return scheduler.enqueue_job(caller); }
-		void await_resume() const noexcept {}
+		inline bool await_suspend(std::coroutine_handle<> caller) { return scheduler.enqueue_job(caller); }
+		inline void await_resume() const noexcept {}
 	};
 
 private:
@@ -49,7 +49,7 @@ public:
 	bool enqueue_job(std::coroutine_handle<> job);
 
 	// co_await schedule() moves the calling coroutine onto a worker thread.
-	ScheduleAwaiter schedule() noexcept { return ScheduleAwaiter { *this }; }
+	inline ScheduleAwaiter schedule() noexcept { return ScheduleAwaiter { *this }; }
 
 	// Runs task on a worker and frees it when done. An exception escaping task calls std::terminate.
 	void spawn(Task<void> task);

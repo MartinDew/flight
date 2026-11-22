@@ -18,49 +18,49 @@ class SyncState {
 	std::atomic<std::uint32_t> _state { 0 };
 
 public:
-	void signal() noexcept {
+	inline void signal() noexcept {
 		_state.store(1, std::memory_order_release);
 		_state.notify_one();
 		_state.store(2, std::memory_order_release);
 	}
 
-	void wait() noexcept {
+	inline void wait() noexcept {
 		_state.wait(0, std::memory_order_acquire);
 		while (_state.load(std::memory_order_acquire) != 2) {
 		}
 	}
 };
 
+struct SyncWaitFinalAwaiter {
+	inline bool await_ready() const noexcept { return false; }
+	template <class Promise>
+	void await_suspend(std::coroutine_handle<Promise> self) const noexcept {
+		self.promise().state->signal();
+	}
+	inline void await_resume() const noexcept {}
+};
+
 struct SyncWaitTask {
 	struct promise_type {
 		SyncState* state = nullptr;
 
-		SyncWaitTask get_return_object() noexcept {
+		inline SyncWaitTask get_return_object() noexcept {
 			return SyncWaitTask { std::coroutine_handle<promise_type>::from_promise(*this) };
 		}
-		std::suspend_always initial_suspend() const noexcept { return {}; }
-		auto final_suspend() const noexcept {
-			struct Awaiter {
-				bool await_ready() const noexcept { return false; }
-				void await_suspend(std::coroutine_handle<promise_type> self) const noexcept {
-					self.promise().state->signal();
-				}
-				void await_resume() const noexcept {}
-			};
-			return Awaiter {};
-		}
-		void return_void() const noexcept {}
-		void unhandled_exception() const noexcept { std::terminate(); }
+		inline std::suspend_always initial_suspend() const noexcept { return {}; }
+		inline SyncWaitFinalAwaiter final_suspend() const noexcept { return {}; }
+		inline void return_void() const noexcept {}
+		inline void unhandled_exception() const noexcept { std::terminate(); }
 	};
 
 	std::coroutine_handle<promise_type> handle;
 
-	explicit SyncWaitTask(std::coroutine_handle<promise_type> h) noexcept : handle(h) {}
-	SyncWaitTask(SyncWaitTask&& other) noexcept : handle(std::exchange(other.handle, {})) {}
+	inline explicit SyncWaitTask(std::coroutine_handle<promise_type> h) noexcept : handle(h) {}
+	inline SyncWaitTask(SyncWaitTask&& other) noexcept : handle(std::exchange(other.handle, {})) {}
 	SyncWaitTask(const SyncWaitTask&) = delete;
 	SyncWaitTask& operator=(const SyncWaitTask&) = delete;
 	SyncWaitTask& operator=(SyncWaitTask&&) = delete;
-	~SyncWaitTask() {
+	inline ~SyncWaitTask() {
 		if (handle)
 			handle.destroy();
 	}
@@ -87,7 +87,7 @@ struct WhenAllLatch {
 	std::atomic<std::size_t> count;
 	std::coroutine_handle<> awaiting;
 
-	explicit WhenAllLatch(std::size_t children) noexcept : count(children + 1) {}
+	inline explicit WhenAllLatch(std::size_t children) noexcept : count(children + 1) {}
 };
 
 template <class T>
@@ -222,7 +222,7 @@ public:
 	NodeBase() = default;
 	NodeBase(const NodeBase&) = delete;
 	NodeBase& operator=(const NodeBase&) = delete;
-	virtual ~NodeBase() {
+	inline virtual ~NodeBase() {
 		if (body)
 			body.destroy();
 	}
@@ -237,23 +237,23 @@ public:
 };
 
 struct NodeFinalAwaiter {
-	bool await_ready() const noexcept { return false; }
+	inline bool await_ready() const noexcept { return false; }
 	template <class Promise>
 	std::coroutine_handle<> await_suspend(std::coroutine_handle<Promise> self) noexcept;
-	void await_resume() const noexcept {}
+	inline void await_resume() const noexcept {}
 };
 
 struct NodeTask {
 	struct promise_type {
 		NodeBase* node = nullptr;
 
-		NodeTask get_return_object() noexcept {
+		inline NodeTask get_return_object() noexcept {
 			return NodeTask { std::coroutine_handle<promise_type>::from_promise(*this) };
 		}
-		std::suspend_always initial_suspend() const noexcept { return {}; }
-		NodeFinalAwaiter final_suspend() const noexcept { return {}; }
-		void return_void() const noexcept {}
-		void unhandled_exception() const noexcept { std::terminate(); }
+		inline std::suspend_always initial_suspend() const noexcept { return {}; }
+		inline NodeFinalAwaiter final_suspend() const noexcept { return {}; }
+		inline void return_void() const noexcept {}
+		inline void unhandled_exception() const noexcept { std::terminate(); }
 	};
 
 	std::coroutine_handle<promise_type> handle;
@@ -338,7 +338,7 @@ protected:
 	detail::NodeBase* _node = nullptr;
 
 public:
-	explicit JobNodeBase(detail::NodeBase* node) noexcept : _node(node) {}
+	inline explicit JobNodeBase(detail::NodeBase* node) noexcept : _node(node) {}
 
 	// Makes next wait for this node. Both must belong to the same graph, before it runs.
 	void precede(const JobNodeBase& next) const;
@@ -367,17 +367,17 @@ class JobGraph {
 	struct RunAwaiter {
 		JobGraph& graph;
 
-		bool await_ready() const noexcept { return false; }
-		bool await_suspend(std::coroutine_handle<> caller) { return graph._start(caller); }
-		void await_resume() const noexcept {}
+		inline bool await_ready() const noexcept { return false; }
+		inline bool await_suspend(std::coroutine_handle<> caller) { return graph._start(caller); }
+		inline void await_resume() const noexcept {}
 	};
 
-	void _dispatch(std::coroutine_handle<> body) {
+	inline void _dispatch(std::coroutine_handle<> body) {
 		if (!_scheduler->enqueue_job(body))
 			body.resume();
 	}
 
-	void _validate_acyclic() const {
+	inline void _validate_acyclic() const {
 		std::vector<std::uint32_t> pending(_nodes.size());
 		std::vector<detail::NodeBase*> ready;
 		for (const auto& node : _nodes) {
@@ -397,7 +397,7 @@ class JobGraph {
 		fassert(visited == _nodes.size(), "JobGraph has a dependency cycle");
 	}
 
-	bool _start(std::coroutine_handle<> caller) {
+	inline bool _start(std::coroutine_handle<> caller) {
 		_awaiting = caller;
 		_remaining.store(_nodes.size() + 1, std::memory_order_relaxed);
 		for (const auto& node : _nodes)
@@ -409,7 +409,7 @@ class JobGraph {
 	}
 
 	// Runs in the node's final awaiter. The first ready successor continues on this thread.
-	std::coroutine_handle<> _on_node_done(detail::NodeBase& node) {
+	inline std::coroutine_handle<> _on_node_done(detail::NodeBase& node) {
 		std::coroutine_handle<> next;
 		for (detail::NodeBase* successor : node.successors) {
 			if (successor->pending.fetch_sub(1, std::memory_order_acq_rel) != 1)
@@ -446,10 +446,10 @@ public:
 		return handle;
 	}
 
-	std::size_t size() const noexcept { return _nodes.size(); }
+	inline std::size_t size() const noexcept { return _nodes.size(); }
 
 	// Completes when every node has run. Node exceptions are kept per node and rethrown by result().
-	Task<void> run(Scheduler& scheduler) {
+	inline Task<void> run(Scheduler& scheduler) {
 		fassert(!_started, "a JobGraph runs only once");
 		_started = true;
 		_validate_acyclic();

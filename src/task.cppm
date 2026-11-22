@@ -75,15 +75,15 @@ class Result<void> {
 	std::exception_ptr _exception;
 
 public:
-	void set_value() noexcept {}
-	void set_exception(std::exception_ptr exception) noexcept { _exception = std::move(exception); }
+	inline void set_value() noexcept {}
+	inline void set_exception(std::exception_ptr exception) noexcept { _exception = std::move(exception); }
 
-	void get() {
+	inline void get() {
 		if (_exception)
 			std::rethrow_exception(_exception);
 	}
 
-	void take() { get(); }
+	inline void take() { get(); }
 };
 
 // Gives a promise return_value/return_void that forward into its Result.
@@ -104,8 +104,8 @@ template <>
 struct PromiseResult<void> {
 	Result<void> result;
 
-	void return_void() noexcept {}
-	void unhandled_exception() noexcept { result.set_exception(std::current_exception()); }
+	inline void return_void() noexcept {}
+	inline void unhandled_exception() noexcept { result.set_exception(std::current_exception()); }
 };
 
 template <class T>
