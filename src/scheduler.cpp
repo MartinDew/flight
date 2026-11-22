@@ -10,7 +10,7 @@ namespace flight {
 
 namespace {
 
-thread_local Scheduler* tl_current = nullptr;
+thread_local Scheduler* current_scheduler = nullptr;
 
 // Attempts made before a thread stops spinning and sleeps on an atomic.
 constexpr int SPIN_COUNT = 64;
@@ -44,7 +44,7 @@ struct Scheduler::State {
 	}
 
 	void run(Scheduler* owner) {
-		tl_current = owner;
+		current_scheduler = owner;
 		for (;;) {
 			void* job = nullptr;
 			if (pop(job)) {
@@ -55,7 +55,7 @@ struct Scheduler::State {
 				break;
 			sleep();
 		}
-		tl_current = nullptr;
+		current_scheduler = nullptr;
 	}
 
 	bool pop(void*& job) noexcept {
@@ -152,7 +152,7 @@ Scheduler::Scheduler(const Config& config) : _state(std::make_unique<State>(conf
 }
 
 Scheduler::~Scheduler() {
-	fassert(tl_current != this, "a Scheduler can't be destroyed from one of its own workers");
+	fassert(current_scheduler != this, "a Scheduler can't be destroyed from one of its own workers");
 	_state->stop();
 	// Workers drain the queue before exiting, so this join also finishes queued work.
 	_state->workers.clear();
@@ -162,7 +162,7 @@ Scheduler::~Scheduler() {
 }
 
 Scheduler* Scheduler::current() noexcept {
-	return tl_current;
+	return current_scheduler;
 }
 
 std::uint32_t Scheduler::worker_count() const noexcept {
@@ -173,7 +173,7 @@ bool Scheduler::enqueue_job(std::coroutine_handle<> job) {
 	fassert(static_cast<bool>(job), "enqueue_job: null coroutine handle");
 	void* address = job.address();
 	if (!_state->queue.try_push(address)) {
-		if (tl_current == this)
+		if (current_scheduler == this)
 			return false;
 		_state->push_blocking(address);
 	}
