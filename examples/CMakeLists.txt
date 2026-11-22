@@ -1,2 +1,7 @@
-add_executable(flight_example main.cpp)
-target_link_libraries(flight_example PRIVATE flight)
+add_executable(flight_scheduler_example scheduler.cpp)
+target_link_libraries(flight_scheduler_example PRIVATE flight)
+flight_apply_flags(flight_scheduler_example)
+
+add_executable(flight_bench_scheduler bench_scheduler.cpp)
+target_link_libraries(flight_bench_scheduler PRIVATE flight)
+flight_apply_flags(flight_bench_scheduler)
