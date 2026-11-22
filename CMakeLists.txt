@@ -25,6 +25,7 @@ add_library(flight)
 target_sources(flight
         PRIVATE
         src/scheduler.cpp
+        src/sync.cpp
         inc/flight/defs.h
         PUBLIC
         FILE_SET CXX_MODULES

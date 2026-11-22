@@ -1,3 +1,7 @@
+module;
+
+#include "flight/defs.h"
+
 export module flight:sync;
 
 import std;
@@ -182,16 +186,8 @@ std::vector<WhenAllChild<T>> make_when_all_children(std::vector<Task<T>>& tasks)
 	return children;
 }
 
-inline Task<void> when_all_void(std::vector<Task<void>> tasks) {
-	WhenAllLatch latch { tasks.size() };
-	std::vector<WhenAllChild<void>> children = make_when_all_children(tasks);
-	co_await make_when_all_awaiter(latch, [&] {
-		for (WhenAllChild<void>& child : children)
-			child.start(latch);
-	});
-	for (WhenAllChild<void>& child : children)
-		child.take();
-}
+// Non-template coroutines live in sync.cpp: MSVC can't link an inline one's frame across a DLL boundary.
+FLIGHT_API Task<void> when_all_void(std::vector<Task<void>> tasks);
 
 template <class T>
 Task<std::vector<when_all_value_t<T>>> when_all_values(std::vector<Task<T>> tasks) {
@@ -449,13 +445,7 @@ public:
 	inline std::size_t size() const noexcept { return _nodes.size(); }
 
 	// Completes when every node has run. Node exceptions are kept per node and rethrown by result().
-	inline Task<void> run(Scheduler& scheduler) {
-		fassert(!_started, "a JobGraph runs only once");
-		_started = true;
-		_validate_acyclic();
-		_scheduler = &scheduler;
-		co_await RunAwaiter { *this };
-	}
+	FLIGHT_API Task<void> run(Scheduler& scheduler);
 };
 
 inline void JobNodeBase::precede(const JobNodeBase& next) const {
