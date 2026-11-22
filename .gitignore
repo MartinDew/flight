@@ -119,3 +119,6 @@ Desktop.ini
 
 # --- Python ---
 __pycache__/
+
+# --- Test runner output ---
+/tools/tests/results/
