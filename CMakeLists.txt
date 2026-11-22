@@ -9,6 +9,9 @@ if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 endif ()
 
+# Provides the BUILD_TESTING option and enable_testing(); before deps so GoogleTest is only fetched when testing.
+include(CTest)
+
 include(cmake/deps.cmake)
 include(cmake/flags.cmake)
 
@@ -48,9 +51,6 @@ endif ()
 flight_apply_flags(flight)
 
 option(FLIGHT_BUILD_EXAMPLES "Build the flight examples" ON)
-
-# Provides the BUILD_TESTING option and enable_testing().
-include(CTest)
 
 if (BUILD_TESTING)
     add_subdirectory(tests)

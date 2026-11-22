@@ -1,9 +1,11 @@
+include(GoogleTest)
+
 add_executable(flight_scheduler_tests test_scheduler.cpp)
-target_link_libraries(flight_scheduler_tests PRIVATE flight)
+target_link_libraries(flight_scheduler_tests PRIVATE flight GTest::gtest_main)
 flight_apply_flags(flight_scheduler_tests)
 
-add_test(NAME flight.scheduler COMMAND flight_scheduler_tests)
-set_tests_properties(flight.scheduler PROPERTIES TIMEOUT 120)
+# PRE_TEST lists the cases when ctest runs, not at build time, so sanitizer and cross builds still build.
+gtest_discover_tests(flight_scheduler_tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 120)
 
 # Compile-fail checks: each target is excluded from the normal build, and the test passes only if building it fails.
 # The control target must build, so a broken setup can't make every case pass vacuously.

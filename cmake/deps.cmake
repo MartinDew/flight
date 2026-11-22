@@ -15,3 +15,19 @@ FetchContent_MakeAvailable(atomic_queue)
 if (NOT TARGET max0x7ba::atomic_queue AND TARGET atomic_queue)
     add_library(max0x7ba::atomic_queue ALIAS atomic_queue)
 endif ()
+
+# GoogleTest: tests only. Always built from source: a system copy may use another standard library (libstdc++ vs
+# libc++) or lack the sanitizer flags.
+if (BUILD_TESTING)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    # Match the MSVC runtime flight uses (/MD), or test executables fail to link.
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG v1.18.0
+            GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(googletest)
+endif ()
