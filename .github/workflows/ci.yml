@@ -130,7 +130,11 @@ jobs:
           LLVM="$(brew --prefix llvm)"
           echo "CC=$LLVM/bin/clang" >> "$GITHUB_ENV"
           echo "CXX=$LLVM/bin/clang++" >> "$GITHUB_ENV"
-          echo "FLIGHT_LDFLAGS=-L$LLVM/lib/c++ -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
+          echo "FLIGHT_LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -lunwind -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
+          # CMake asks clang -print-file-name for it, which misses Homebrew's lib/c++ layout.
+          MODULES_JSON="$(find "$LLVM/" -name 'libc++.modules.json' | head -n 1)"
+          test -n "$MODULES_JSON"
+          echo "FLIGHT_CMAKE_EXTRA=-DCMAKE_CXX_STDLIB_MODULES_JSON=$MODULES_JSON" >> "$GITHUB_ENV"
 
       - name: Select compilers
         if: runner.os != 'macOS'
@@ -150,9 +154,11 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS="$FLIGHT_LDFLAGS"
           -DCMAKE_SHARED_LINKER_FLAGS="$FLIGHT_LDFLAGS"
           -DBUILD_SHARED_LIBS=${{ matrix.config.shared && 'ON' || 'OFF' }}
+          $FLIGHT_CMAKE_EXTRA
 
+      # -k 0: keep going so one run reports every failing file, not just the first.
       - name: Build
-        run: cmake --build build
+        run: cmake --build build -- -k 0
 
       - name: Test
         run: ctest --test-dir build --output-on-failure

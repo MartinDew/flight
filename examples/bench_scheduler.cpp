@@ -1,6 +1,13 @@
 // Throughput benchmarks: the raw atomic_queue variants the scheduler could use, then the scheduler itself.
 #include <atomic_queue/atomic_queue.h>
+
+// atomic_queue_mutex.h always includes its pthread spinlock, which Windows doesn't have.
+#if __has_include(<pthread.h>)
 #include <atomic_queue/atomic_queue_mutex.h>
+#define FLIGHT_BENCH_HAS_MUTEX_QUEUE 1
+#else
+#define FLIGHT_BENCH_HAS_MUTEX_QUEUE 0
+#endif
 
 import std;
 import flight;
@@ -71,13 +78,17 @@ int main() {
 	for (unsigned pairs = 1; pairs <= max_pairs; pairs *= 2) {
 		atomic_queue::AtomicQueueB<void*> b { QUEUE_CAPACITY };
 		atomic_queue::AtomicQueueB2<void*> b2 { QUEUE_CAPACITY };
+		std::string mutex_cell = "n/a";
+#if FLIGHT_BENCH_HAS_MUTEX_QUEUE
 		auto mutex = std::make_unique<atomic_queue::AtomicQueueMutex<void*, QUEUE_CAPACITY, std::mutex>>();
+		mutex_cell = std::format("{:.1f}", queue_mops(*mutex, pairs, per_producer));
+#endif
 		std::println(
-				"  {:2} producer/consumer pairs {:8.1f} {:8.1f} {:8.1f}",
+				"  {:2} producer/consumer pairs {:8.1f} {:8.1f} {:>8}",
 				pairs,
 				queue_mops(b, pairs, per_producer),
 				queue_mops(b2, pairs, per_producer),
-				queue_mops(*mutex, pairs, per_producer)
+				mutex_cell
 		);
 	}
 
