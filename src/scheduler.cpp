@@ -25,8 +25,8 @@ std::uint32_t resolve_worker_count(const Scheduler::Config& config) {
 } //namespace
 
 struct Scheduler::State {
-	// coroutine_handle can't be atomic_queue's NIL (not a structural type), so frames travel as void*.
-	atomic_queue::AtomicQueueB<void*> queue;
+	// Frames travel as integers: coroutine_handle can't be NIL (not structural), and MSVC rejects a pointer NIL.
+	atomic_queue::AtomicQueueB<std::uintptr_t> queue;
 	alignas(atomic_queue::CACHE_LINE_SIZE) std::atomic<std::uint32_t> epoch { 0 };
 	std::atomic<std::uint32_t> sleepers { 0 };
 	std::atomic<bool> stopping { false };
@@ -46,9 +46,9 @@ struct Scheduler::State {
 	void run(Scheduler* owner) {
 		current_scheduler = owner;
 		for (;;) {
-			void* job = nullptr;
+			std::uintptr_t job = 0;
 			if (pop(job)) {
-				std::coroutine_handle<>::from_address(job).resume();
+				std::coroutine_handle<>::from_address(reinterpret_cast<void*>(job)).resume();
 				continue;
 			}
 			if (stopping.load(std::memory_order_acquire))
@@ -58,7 +58,7 @@ struct Scheduler::State {
 		current_scheduler = nullptr;
 	}
 
-	bool pop(void*& job) noexcept {
+	bool pop(std::uintptr_t& job) noexcept {
 		for (int i = 0; i < SPIN_COUNT; ++i) {
 			if (queue.try_pop(job)) {
 				on_popped();
@@ -87,7 +87,7 @@ struct Scheduler::State {
 		}
 	}
 
-	void push_blocking(void* job) noexcept {
+	void push_blocking(std::uintptr_t job) noexcept {
 		for (int i = 0; i < SPIN_COUNT; ++i) {
 			atomic_queue::spin_loop_pause();
 			if (queue.try_push(job))
@@ -171,7 +171,7 @@ std::uint32_t Scheduler::worker_count() const noexcept {
 
 bool Scheduler::enqueue_job(std::coroutine_handle<> job) {
 	fassert(static_cast<bool>(job), "enqueue_job: null coroutine handle");
-	void* address = job.address();
+	const auto address = reinterpret_cast<std::uintptr_t>(job.address());
 	if (!_state->queue.try_push(address)) {
 		if (current_scheduler == this)
 			return false;

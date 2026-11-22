@@ -11,7 +11,8 @@ endif ()
 function(flight_apply_flags target)
     if (MSVC)
         # clang-cl also sets MSVC; it takes the same /W4 spelling.
-        target_compile_options(${target} PRIVATE /W4 /wd4100 /permissive- /Zc:__cplusplus)
+        # /EHsc explicitly: a CMAKE_CXX_FLAGS override drops CMake's default, leaving exceptions off.
+        target_compile_options(${target} PRIVATE /W4 /wd4100 /permissive- /Zc:__cplusplus /EHsc)
         return()
     endif ()
 

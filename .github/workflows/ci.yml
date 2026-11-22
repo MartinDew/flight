@@ -130,7 +130,7 @@ jobs:
           LLVM="$(brew --prefix llvm)"
           echo "CC=$LLVM/bin/clang" >> "$GITHUB_ENV"
           echo "CXX=$LLVM/bin/clang++" >> "$GITHUB_ENV"
-          echo "FLIGHT_LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -lunwind -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -lunwind -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
           # CMake asks clang -print-file-name for it, which misses Homebrew's lib/c++ layout.
           MODULES_JSON="$(find "$LLVM/" -name 'libc++.modules.json' | head -n 1)"
           test -n "$MODULES_JSON"
@@ -142,7 +142,9 @@ jobs:
         run: |
           echo "CC=${{ matrix.config.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.config.cxx }}" >> "$GITHUB_ENV"
-          echo "FLIGHT_LDFLAGS=${{ matrix.config.ldflags }}" >> "$GITHUB_ENV"
+          # Through the environment, not -DCMAKE_CXX_FLAGS: CMake then keeps its defaults (/EHsc on MSVC).
+          echo "CXXFLAGS=${{ matrix.config.cxxflags }}" >> "$GITHUB_ENV"
+          echo "LDFLAGS=${{ matrix.config.ldflags }}" >> "$GITHUB_ENV"
 
       # ── Configure / build / test ──────────────────────────────────────────
       - name: Configure
@@ -150,9 +152,6 @@ jobs:
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.mode }}
-          -DCMAKE_CXX_FLAGS="${{ matrix.config.cxxflags }}"
-          -DCMAKE_EXE_LINKER_FLAGS="$FLIGHT_LDFLAGS"
-          -DCMAKE_SHARED_LINKER_FLAGS="$FLIGHT_LDFLAGS"
           -DBUILD_SHARED_LIBS=${{ matrix.config.shared && 'ON' || 'OFF' }}
           $FLIGHT_CMAKE_EXTRA
 
