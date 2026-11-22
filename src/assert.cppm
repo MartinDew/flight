@@ -2,7 +2,7 @@ export module flight:assert;
 
 import std;
 
-export namespace flight {
+namespace flight {
 
 inline void
 fassert(bool condition, std::string_view message, std::source_location loc = std::source_location::current()) {
