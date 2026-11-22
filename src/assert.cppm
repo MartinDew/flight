@@ -1,4 +1,4 @@
-export module flight:assert;
+module flight:assert;
 
 import std;
 
