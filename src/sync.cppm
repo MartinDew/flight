@@ -188,8 +188,8 @@ T sync_wait(Task<T> task) {
 	return result.take();
 }
 
-// Starts each task on the awaiting thread; only those that co_await scheduler.schedule() run in parallel, while
-// Scheduler::when_all queues every task. Completes when all have. Results keep task order; void is std::monostate.
+// Starts each task on the awaiting thread and completes when all have. Wrap tasks in scheduler.schedule(task) or use
+// Scheduler::when_all to run them in parallel. Results keep task order; void becomes std::monostate.
 template <class... Ts>
 Task<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {
 	return detail::when_all_tuple(detail::ResumeInline {}, std::move(tasks)...);

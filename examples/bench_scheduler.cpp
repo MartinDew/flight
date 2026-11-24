@@ -80,10 +80,9 @@ flight::Task<void> empty_job(std::atomic<int>& done) {
 }
 
 flight::Task<int> tree(flight::Scheduler& scheduler, int depth) {
-	co_await scheduler.schedule();
 	if (depth == 0)
 		co_return 1;
-	auto [left, right] = co_await flight::when_all(tree(scheduler, depth - 1), tree(scheduler, depth - 1));
+	auto [left, right] = co_await scheduler.when_all(tree(scheduler, depth - 1), tree(scheduler, depth - 1));
 	co_return left + right;
 }
 
@@ -123,7 +122,7 @@ int main() {
 	{
 		constexpr int depth = 18;
 		const auto start = Clock::now();
-		const int leaves = flight::sync_wait(tree(scheduler, depth));
+		const int leaves = flight::sync_wait(scheduler.schedule(tree(scheduler, depth)));
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
 		const double tasks = 2.0 * leaves - 1;
 		std::println("  when_all tree depth {}   {:8.1f} Mtasks/s", depth, tasks / seconds / 1e6);

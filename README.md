@@ -65,7 +65,7 @@ flight::Task<int> load_level(flight::Scheduler& scheduler) {
 
 int main() {
 	flight::Scheduler scheduler;
-	std::println("level size: {}", flight::sync_wait(load_level(scheduler)));
+	std::println("level size: {}", flight::sync_wait(scheduler.schedule(load_level(scheduler))));
 
 	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;
@@ -91,8 +91,10 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 | `reserved_threads` | `3`     | Hardware threads left free when `worker_count` is `0`                 |
 | `queue_capacity`   | `4096`  | Rounded up to a power of two, minimum 64                              |
 
-- `co_await scheduler.when_all(...)` queues each task on a worker and waits for all of them; see [Waiting and combining](#waiting-and-combining).
-- `co_await scheduler.schedule()` moves the current coroutine onto a worker. Use it to change threads partway through a coroutine, or to yield from a worker. If a worker finds the queue full, the coroutine keeps running inline rather than blocking.
+Tasks never refer to a scheduler; the code that starts a task decides where it runs. A task that is awaited or `sync_wait`ed without a scheduler runs on the calling thread.
+
+- `co_await scheduler.schedule(task)` runs `task` on a worker and returns its result (or rethrows its exception). The awaiting coroutine continues on that worker. If a worker finds the queue full, the task runs inline there rather than blocking.
+- `co_await scheduler.when_all(...)` runs several tasks on workers and waits for all of them; see [Waiting and combining](#waiting-and-combining).
 - `scheduler.spawn(task)` runs a `Task<void>` fire-and-forget on a worker. An exception escaping it calls `std::terminate`.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 
@@ -105,8 +107,8 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 ### Waiting and combining
 
 - `sync_wait(task)` blocks the calling thread until the task finishes and returns its result. **Never call it from a worker thread**; it asserts if you do. Use `co_await` there.
-- `scheduler.when_all(task1, task2, ...)` queues every task on a worker and completes when all have finished. It returns a tuple of results in order (`void` becomes `std::monostate`); passing a `std::vector<Task<T>>` returns a vector instead. The tasks don't need a scheduler of their own. The awaiting coroutine resumes on whichever thread finishes last.
-- `flight::when_all(...)` takes the same arguments and returns the same results, but starts each task on the awaiting thread. Only tasks that begin with `co_await scheduler.schedule()` run in parallel; the rest run one after another.
+- `scheduler.when_all(task1, task2, ...)` queues every task on a worker and completes when all have finished. It returns a tuple of results in order (`void` becomes `std::monostate`); passing a `std::vector<Task<T>>` returns a vector instead. The awaiting coroutine resumes on whichever thread finishes last.
+- `flight::when_all(...)` takes the same arguments and returns the same results, but starts each task on the awaiting thread, so plain tasks run one after another. `flight::when_all(scheduler.schedule(a), scheduler.schedule(b))` is equivalent to `scheduler.when_all(a, b)`.
 - If a task throws, awaiting either `when_all` rethrows the exception once every task has finished.
 
 ### JobGraph

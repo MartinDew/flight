@@ -21,6 +21,7 @@ public:
 		std::uint32_t queue_capacity = 4096;
 	};
 
+private:
 	struct ScheduleAwaiter {
 		Scheduler& scheduler;
 
@@ -30,7 +31,6 @@ public:
 		inline void await_resume() const noexcept {}
 	};
 
-private:
 	// atomic_queue's internal-linkage helpers can't be exposed from a module interface, so its state lives in the .cpp.
 	struct State;
 	std::unique_ptr<State> _state;
@@ -54,10 +54,14 @@ public:
 	// resume job itself. Other threads wait for space instead.
 	bool enqueue_job(std::coroutine_handle<> job);
 
-	// co_await schedule() moves the calling coroutine onto a worker thread.
-	inline ScheduleAwaiter schedule() noexcept { return ScheduleAwaiter { *this }; }
+	// Runs task on a worker. The awaiter gets its result (or exception) and continues on that worker.
+	template <class T>
+	Task<T> schedule(Task<T> task) {
+		co_await ScheduleAwaiter { *this };
+		co_return co_await std::move(task);
+	}
 
-	// Queues every task on a worker and completes when all have, so tasks need no schedule() of their own.
+	// Queues every task on a worker and completes when all have; same as when_all over schedule(task) for each.
 	// Results keep task order; void becomes std::monostate. The awaiter resumes on the thread that finishes last.
 	template <class... Ts>
 	Task<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {

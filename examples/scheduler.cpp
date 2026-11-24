@@ -17,7 +17,7 @@ flight::Task<int> load_level(flight::Scheduler& scheduler) {
 int main() {
 	flight::Scheduler scheduler;
 	std::println("workers: {}", scheduler.worker_count());
-	std::println("level size: {}", flight::sync_wait(load_level(scheduler)));
+	std::println("level size: {}", flight::sync_wait(scheduler.schedule(load_level(scheduler))));
 
 	flight::JobGraph frame;
 	auto physics = frame.add([] { std::println("physics"); });
