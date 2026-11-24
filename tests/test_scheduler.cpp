@@ -80,6 +80,45 @@ Task<void> fan_out(Scheduler& scheduler, std::atomic<int>& counter, int count, b
 	co_await flight::when_all(std::move(tasks));
 }
 
+Task<Scheduler*> current_scheduler() {
+	co_return Scheduler::current();
+}
+
+Task<int> plain_square(int value) {
+	co_return value* value;
+}
+
+Task<int> plain_throw() {
+	throw std::runtime_error("boom");
+	co_return 0;
+}
+
+// Finishes only once `expected` tasks are inside it at the same time, so it reports false if they ran one by one.
+Task<bool> rendezvous(std::atomic<int>& arrived, int expected) {
+	arrived.fetch_add(1);
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (arrived.load() < expected)
+		if (std::chrono::steady_clock::now() > deadline)
+			co_return false;
+	co_return true;
+}
+
+Task<std::vector<int>> plain_squares(Scheduler& scheduler, int count) {
+	std::vector<Task<int>> tasks;
+	for (int i = 0; i < count; ++i)
+		tasks.push_back(plain_square(i));
+	co_return co_await scheduler.when_all(std::move(tasks));
+}
+
+Task<void> plain_fan_out(Scheduler& scheduler, std::atomic<int>& counter, int count, bool from_worker) {
+	if (from_worker)
+		co_await scheduler.schedule();
+	std::vector<Task<void>> tasks;
+	for (int i = 0; i < count; ++i)
+		tasks.push_back(bump(counter));
+	co_await scheduler.when_all(std::move(tasks));
+}
+
 // Scheduler -----------------------------------------------------------------------------------------------------
 
 TEST(Scheduler, SyncWaitReturnsTheResult) {
@@ -180,6 +219,66 @@ TEST(WhenAll, VariadicMixesVoidAndValues) {
 	EXPECT_EQ(number, 49);
 	EXPECT_EQ(text, "hello");
 	EXPECT_EQ(counter.load(), 1);
+}
+
+TEST(WhenAll, FreeWhenAllRunsPlainTasksOnTheAwaitingThread) {
+	auto [where] = flight::sync_wait(flight::when_all(current_scheduler()));
+	EXPECT_EQ(where, nullptr);
+}
+
+// Scheduler::when_all -------------------------------------------------------------------------------------------
+
+TEST(SchedulerWhenAll, RunsPlainTasksOnWorkers) {
+	Scheduler scheduler { small_pool() };
+	auto [a, b, c] =
+			flight::sync_wait(scheduler.when_all(current_scheduler(), current_scheduler(), current_scheduler()));
+	EXPECT_EQ(a, &scheduler);
+	EXPECT_EQ(b, &scheduler);
+	EXPECT_EQ(c, &scheduler);
+}
+
+TEST(SchedulerWhenAll, RunsTasksConcurrently) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<int> arrived { 0 };
+	auto [first, second] = flight::sync_wait(scheduler.when_all(rendezvous(arrived, 2), rendezvous(arrived, 2)));
+	EXPECT_TRUE(first);
+	EXPECT_TRUE(second);
+}
+
+TEST(SchedulerWhenAll, VectorKeepsResultsInOrder) {
+	Scheduler scheduler { small_pool() };
+	const std::vector<int> results = flight::sync_wait(plain_squares(scheduler, 10'000));
+	ASSERT_EQ(results.size(), 10'000u);
+	for (int i = 0; i < 10'000; ++i)
+		ASSERT_EQ(results[i], i * i);
+}
+
+TEST(SchedulerWhenAll, VariadicMixesVoidAndValues) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<int> counter { 0 };
+	auto [number, nothing] = flight::sync_wait(scheduler.when_all(plain_square(7), bump(counter)));
+	static_assert(std::is_same_v<decltype(nothing), std::monostate>);
+	EXPECT_EQ(number, 49);
+	EXPECT_EQ(counter.load(), 1);
+}
+
+TEST(SchedulerWhenAll, RethrowsAChildsException) {
+	Scheduler scheduler { small_pool() };
+	EXPECT_THROW(flight::sync_wait(scheduler.when_all(plain_square(2), plain_throw())), std::runtime_error);
+}
+
+TEST(SchedulerWhenAll, FullQueueFromOffThePool) {
+	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .queue_capacity = 2 } };
+	std::atomic<int> counter { 0 };
+	flight::sync_wait(plain_fan_out(scheduler, counter, 10'000, false));
+	EXPECT_EQ(counter.load(), 10'000);
+}
+
+TEST(SchedulerWhenAll, FullQueueOnAWorkerRunsInline) {
+	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .queue_capacity = 2 } };
+	std::atomic<int> counter { 0 };
+	flight::sync_wait(plain_fan_out(scheduler, counter, 10'000, true));
+	EXPECT_EQ(counter.load(), 10'000);
 }
 
 // JobGraph ------------------------------------------------------------------------------------------------------

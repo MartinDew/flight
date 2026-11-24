@@ -5,3 +5,4 @@ export module flight;
 export import :scheduler;
 export import :sync;
 export import :task;
+export import :when_all;

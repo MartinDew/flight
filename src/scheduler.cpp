@@ -186,9 +186,7 @@ void Scheduler::spawn(Task<void> task) {
 #ifndef NDEBUG
 	_state->live_detached.fetch_add(1, std::memory_order_relaxed);
 #endif
-	std::coroutine_handle<> body = _spawn_body(*this, std::move(task)).handle;
-	if (!enqueue_job(body))
-		body.resume();
+	_dispatch(_spawn_body(*this, std::move(task)).handle);
 }
 
 } //namespace flight

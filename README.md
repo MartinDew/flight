@@ -4,7 +4,7 @@ A small C++23 coroutine job system, built as a C++ module (`import flight;`). It
 
 - **`Scheduler`**: a worker thread pool fed by a lock-free MPMC queue ([atomic_queue](https://github.com/max0x7ba/atomic_queue)).
 - **`Task<T>`**: a lazy, move-only coroutine type. Nothing runs until it is awaited.
-- **`sync_wait`, `when_all`**: block on a task from a non-worker thread, or run tasks in parallel and gather results.
+- **`sync_wait`, `when_all`, `Scheduler::when_all`**: block on a task from a non-worker thread, or run tasks in parallel and gather results.
 - **`JobGraph`**: a dependency graph of callables, each run on the scheduler once its predecessors finish.
 
 ## Requirements
@@ -53,15 +53,13 @@ Your project must also use the Ninja generator and enable `import std;` (`CMAKE_
 import std;
 import flight;
 
-flight::Task<int> load_asset(flight::Scheduler& scheduler, int id) {
-	co_await scheduler.schedule();   // continue on a worker thread
+flight::Task<int> load_asset(int id) {
 	co_return id * 10;
 }
 
 flight::Task<int> load_level(flight::Scheduler& scheduler) {
-	// Runs the three loads in parallel; results keep argument order.
-	auto [a, b, c] = co_await flight::when_all(
-			load_asset(scheduler, 1), load_asset(scheduler, 2), load_asset(scheduler, 3));
+	// Queues the three loads on workers so they run in parallel; results keep argument order.
+	auto [a, b, c] = co_await scheduler.when_all(load_asset(1), load_asset(2), load_asset(3));
 	co_return a + b + c;
 }
 
@@ -93,7 +91,8 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 | `reserved_threads` | `3`     | Hardware threads left free when `worker_count` is `0`                 |
 | `queue_capacity`   | `4096`  | Rounded up to a power of two, minimum 64                              |
 
-- `co_await scheduler.schedule()` moves the current coroutine onto a worker. If a worker finds the queue full, the coroutine keeps running inline rather than blocking.
+- `co_await scheduler.when_all(...)` queues each task on a worker and waits for all of them; see [Waiting and combining](#waiting-and-combining).
+- `co_await scheduler.schedule()` moves the current coroutine onto a worker. Use it to change threads partway through a coroutine, or to yield from a worker. If a worker finds the queue full, the coroutine keeps running inline rather than blocking.
 - `scheduler.spawn(task)` runs a `Task<void>` fire-and-forget on a worker. An exception escaping it calls `std::terminate`.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 
@@ -106,7 +105,9 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 ### Waiting and combining
 
 - `sync_wait(task)` blocks the calling thread until the task finishes and returns its result. **Never call it from a worker thread**; it asserts if you do. Use `co_await` there.
-- `when_all(task1, task2, ...)` returns a tuple of results in order (`void` becomes `std::monostate`). `when_all(std::vector<Task<T>>)` returns a vector. Tasks that begin with `co_await scheduler.schedule()` run in parallel.
+- `scheduler.when_all(task1, task2, ...)` queues every task on a worker and completes when all have finished. It returns a tuple of results in order (`void` becomes `std::monostate`); passing a `std::vector<Task<T>>` returns a vector instead. The tasks don't need a scheduler of their own. The awaiting coroutine resumes on whichever thread finishes last.
+- `flight::when_all(...)` takes the same arguments and returns the same results, but starts each task on the awaiting thread. Only tasks that begin with `co_await scheduler.schedule()` run in parallel; the rest run one after another.
+- If a task throws, awaiting either `when_all` rethrows the exception once every task has finished.
 
 ### JobGraph
 

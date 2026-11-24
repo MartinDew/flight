@@ -6,6 +6,7 @@ export module flight:scheduler;
 
 import std;
 import :task;
+import :when_all;
 
 export namespace flight {
 
@@ -37,6 +38,11 @@ private:
 	struct Detached;
 	static Detached _spawn_body(Scheduler& scheduler, Task<void> task);
 
+	inline void _dispatch(std::coroutine_handle<> job) {
+		if (!enqueue_job(job))
+			job.resume();
+	}
+
 public:
 	Scheduler();
 	explicit Scheduler(const Config& config);
@@ -50,6 +56,18 @@ public:
 
 	// co_await schedule() moves the calling coroutine onto a worker thread.
 	inline ScheduleAwaiter schedule() noexcept { return ScheduleAwaiter { *this }; }
+
+	// Queues every task on a worker and completes when all have, so tasks need no schedule() of their own.
+	// Results keep task order; void becomes std::monostate. The awaiter resumes on the thread that finishes last.
+	template <class... Ts>
+	Task<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {
+		return detail::when_all_tuple([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks)...);
+	}
+
+	template <class T>
+	auto when_all(std::vector<Task<T>> tasks) {
+		return detail::when_all_vector<T>([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks));
+	}
 
 	// Runs task on a worker and frees it when done. An exception escaping task calls std::terminate.
 	void spawn(Task<void> task);

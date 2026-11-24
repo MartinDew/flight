@@ -3,14 +3,12 @@ import flight;
 
 namespace {
 
-flight::Task<int> load_asset(flight::Scheduler& scheduler, int id) {
-	co_await scheduler.schedule();
+flight::Task<int> load_asset(int id) {
 	co_return id * 10;
 }
 
 flight::Task<int> load_level(flight::Scheduler& scheduler) {
-	auto [a, b, c] =
-			co_await flight::when_all(load_asset(scheduler, 1), load_asset(scheduler, 2), load_asset(scheduler, 3));
+	auto [a, b, c] = co_await scheduler.when_all(load_asset(1), load_asset(2), load_asset(3));
 	co_return a + b + c;
 }
 

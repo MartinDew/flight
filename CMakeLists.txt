@@ -35,7 +35,8 @@ target_sources(flight
         src/assert.cppm
         src/scheduler.cppm
         src/sync.cppm
-        src/task.cppm)
+        src/task.cppm
+        src/when_all.cppm)
 
 # Public headers live in inc/ (included as <flight/...>); make them available to anything that links flight.
 target_include_directories(flight PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc)
