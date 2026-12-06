@@ -8,6 +8,7 @@ flight::Task<int> load_asset(int id) {
 }
 
 flight::Task<int> load_level(flight::Scheduler& scheduler) {
+	// Starts the three loads on workers at once; results keep argument order.
 	auto [a, b, c] = co_await scheduler.when_all(load_asset(1), load_asset(2), load_asset(3));
 	co_return a + b + c;
 }
@@ -16,9 +17,21 @@ flight::Task<int> load_level(flight::Scheduler& scheduler) {
 
 int main() {
 	flight::Scheduler scheduler;
-	std::println("workers: {}", scheduler.worker_count());
+
+	// Start now and block until done.
 	std::println("level size: {}", flight::wait_for_task(scheduler.schedule(load_level(scheduler))));
 
+	// Start now, collect later: plain callables work too, and the loop keeps going while the job runs.
+	flight::Job<int> checksum = scheduler.schedule([](int seed) { return seed * 31 + 7; }, 42);
+	int polls = 0;
+	while (!checksum.done())
+		++polls;
+	std::println("checksum {} after {} polls", checksum.result(), polls);
+
+	// Fire and forget: the job still runs; an exception nobody reads calls std::terminate.
+	(void)scheduler.schedule([] { std::println("background work"); });
+
+	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;
 	auto physics = frame.add([] { std::println("physics"); });
 	auto animation = frame.add([] { std::println("animation"); });

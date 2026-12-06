@@ -3,8 +3,8 @@
 A small C++23 coroutine job system, built as a C++ module (`import flight;`). It provides:
 
 - **`Scheduler`**: a worker thread pool fed by a lock-free MPMC queue ([atomic_queue](https://github.com/max0x7ba/atomic_queue)).
-- **`Task<T>`**: a lazy, move-only coroutine type. Nothing runs until it is awaited.
-- **`Job<T>`**: a task that is already running. `scheduler.schedule(task)` starts it immediately; `co_await` it from a coroutine, or poll it from plain code.
+- **`Task<T>`**: a lazy, move-only coroutine type. Nothing runs until it is awaited or scheduled.
+- **`Job<T>`**: work that is already running. `scheduler.schedule(task)` or `scheduler.schedule(callable, args...)` starts it immediately; `co_await` the job from a coroutine, or poll it from plain code.
 - **`wait_for_task`, `when_all`, `Scheduler::when_all`**: block on a task or job from a non-worker thread, or run tasks in parallel and gather results.
 - **`JobGraph`**: a dependency graph of callables, each run on the scheduler once its predecessors finish.
 
@@ -50,6 +50,12 @@ Your project must also use the Ninja generator and enable `import std;` (`CMAKE_
 
 ## Usage
 
+A `Task<T>` is a recipe: a coroutine that does nothing until something starts it. `scheduler.schedule(...)` starts it on a worker right away and returns a `Job<T>`, the handle to the running work. How you collect a job depends on where you are:
+
+- **Plain code** (`main`, a frame loop) can't `co_await`. Poll `job.done()` and read `job.result()`, or block with `wait_for_task(std::move(job))`.
+- **Inside a task**, `co_await std::move(job)`.
+- **Not at all**: drop the job for fire-and-forget.
+
 ```cpp
 import std;
 import flight;
@@ -59,14 +65,26 @@ flight::Task<int> load_asset(int id) {
 }
 
 flight::Task<int> load_level(flight::Scheduler& scheduler) {
-	// Queues the three loads on workers so they run in parallel; results keep argument order.
+	// Starts the three loads on workers at once; results keep argument order.
 	auto [a, b, c] = co_await scheduler.when_all(load_asset(1), load_asset(2), load_asset(3));
 	co_return a + b + c;
 }
 
 int main() {
 	flight::Scheduler scheduler;
+
+	// Start now and block until done.
 	std::println("level size: {}", flight::wait_for_task(scheduler.schedule(load_level(scheduler))));
+
+	// Start now, collect later: plain callables work too, and the loop keeps going while the job runs.
+	flight::Job<int> checksum = scheduler.schedule([](int seed) { return seed * 31 + 7; }, 42);
+	int polls = 0;
+	while (!checksum.done())
+		++polls;
+	std::println("checksum {} after {} polls", checksum.result(), polls);
+
+	// Fire and forget: the job still runs; an exception nobody reads calls std::terminate.
+	(void)scheduler.schedule([] { std::println("background work"); });
 
 	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;
@@ -96,10 +114,11 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 
 Tasks never refer to a scheduler; the code that starts a task decides where it runs. A task that is awaited or `wait_for_task`ed without a scheduler runs on the calling thread.
 
-- `scheduler.schedule(task)` queues `task` on a worker right away and returns a `Job<T>`. `co_await` the job for its result (or exception); the awaiting coroutine continues on the worker that finished it, or inline if it was already done. If a worker finds the queue full, the task runs inline there before `schedule` returns.
+- `scheduler.schedule(task)` queues `task` on a worker right away and returns a `Job<T>`. If a worker finds the queue full, the task runs inline there before `schedule` returns.
+- `scheduler.schedule(f, args...)` does the same for a plain function, lambda or other callable; it is `schedule(task_from(f, args...))`. A callable that returns a `Task` is awaited, so the result is `Job<T>`, not `Job<Task<T>>`.
 - `scheduler.when_all(...)` queues several tasks on workers right away and returns one `Job` for all of them; see [Waiting and combining](#waiting-and-combining).
-- `scheduler.schedule(f, args...)` does the same for a plain callable: it's `schedule(task_from(f, args...))`. A callable that returns a `Task` is awaited, so the result is `Job<T>`, not `Job<Task<T>>`.
-- For fire-and-forget, drop the job: `(void)scheduler.schedule(task)`. The work still runs; an exception nobody reads calls `std::terminate`.
+- For fire-and-forget, drop the job: `(void)scheduler.schedule(...)`. `Job` is `[[nodiscard]]`, so the cast marks the drop as deliberate. The work still runs; an exception nobody reads calls `std::terminate`.
+- After `co_await` on a job, a coroutine continues on the worker that finished it (or inline, if it was already done), not on the thread that started it.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 
 ### Tasks
@@ -112,10 +131,11 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 
 `schedule`, `Scheduler::when_all` and `JobGraph::run` return a `Job<T>`: the work is already running, and the job is how you collect it.
 
-- `co_await std::move(job)` from a coroutine. A job can be awaited once.
-- From plain code (a frame loop, for example), check `job.done()` and then read `job.result()` once. It returns the value or rethrows.
+- `co_await std::move(job)` from a coroutine.
+- From plain code (a frame loop, for example), check `job.done()` and then read `job.result()`. It returns the value or rethrows.
 - `wait_for_task(std::move(job))` blocks a non-worker thread until the job is done.
-- Dropping a job doesn't stop the work. If that work throws and nobody reads the result, the program calls `std::terminate`.
+- A job's result is read once: by one `co_await`, one `result()` or one `wait_for_task`. Reading it twice asserts.
+- Jobs are move-only. Dropping one doesn't stop the work. If that work throws and nobody reads the result, the program calls `std::terminate`.
 
 ```cpp
 flight::Job<Texture> texture = scheduler.schedule(load_texture("hero.png"));
@@ -147,11 +167,12 @@ Contract violations (for example `wait_for_task` on a worker, or a dependency cy
 ## Examples and benchmark
 
 - `examples/scheduler.cpp` is the program above (`flight_scheduler_example`).
+- `examples/async_and_wait.cpp` keeps the main thread busy while a scheduled job runs, then waits for it (`async_and_wait`).
 - `examples/bench_scheduler.cpp` measures raw atomic_queue variants against the scheduler (`flight_bench_scheduler`). Build it in Release.
 
 ## Tests
 
-Tests use GoogleTest. They also include compile-fail checks (`flight.compile_fail.*`) that pass only when invalid usage, such as `Task<T&&>` or non-movable results, fails to compile.
+Tests use GoogleTest. They also include compile-fail checks (`flight.compile_fail.*`) that pass only when invalid usage, such as `Task<T&&>`, non-movable results or `schedule()` of something that is neither a task nor callable, fails to compile.
 
 ```sh
 ctest --test-dir build --output-on-failure
