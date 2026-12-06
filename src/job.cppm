@@ -80,6 +80,29 @@ JobFrame<T> job_body(Task<T> task) {
 		co_return co_await std::move(task);
 }
 
+// Frame for work nobody will collect: no refcount or state word, it frees itself at the end like a dropped Job.
+struct DetachedFrame {
+	struct promise_type {
+		DetachedFrame get_return_object() noexcept {
+			return { std::coroutine_handle<promise_type>::from_promise(*this) };
+		}
+		std::suspend_always initial_suspend() const noexcept { return {}; }
+		std::suspend_never final_suspend() const noexcept { return {}; }
+		void return_void() const noexcept {}
+		[[noreturn]] void unhandled_exception() const noexcept {
+			std::println(std::cerr, "flight: an exception from fire_and_forget work was never read");
+			std::terminate();
+		}
+	};
+
+	std::coroutine_handle<promise_type> handle;
+};
+
+template <class T>
+DetachedFrame detached_body(Task<T> task) {
+	co_await std::move(task);
+}
+
 // Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
 template <class T, class Launch>
 Job<T> start_job(Task<T> task, Launch&& launch);
@@ -121,6 +144,10 @@ public:
 	~Job() { _release(); }
 
 	bool valid() const noexcept { return static_cast<bool>(_handle); }
+
+	// Gives up the handle: the job keeps running and frees itself when done. Unlike Task::release() nothing is
+	// returned, so an exception the job throws can no longer be read and calls std::terminate.
+	void release() noexcept { _release(); }
 
 	bool done() const noexcept {
 		return _handle && _handle.promise().state.load(std::memory_order_acquire) == detail::JOB_DONE;

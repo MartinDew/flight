@@ -7,6 +7,7 @@ module;
 export module flight:scheduler;
 
 import std;
+import :assert;
 import :task;
 import :job;
 import :when_all;
@@ -46,7 +47,7 @@ public:
 	bool enqueue_job(std::coroutine_handle<> job);
 
 	// Queues task on a worker now and returns its Job; a coroutine awaiting it continues on that worker. A full queue
-	// on a worker runs the task inline first. Drop the Job, e.g. (void)schedule(task), for fire-and-forget.
+	// on a worker runs the task inline first.
 	template <class T>
 	Job<T> schedule(Task<T> task) {
 		return detail::start_job(std::move(task), [this](std::coroutine_handle<> job) { _dispatch(job); });
@@ -58,6 +59,20 @@ public:
 		requires std::invocable<F, Args...>
 	auto schedule(F f, Args... args) {
 		return schedule(task_from(std::move(f), std::move(args)...));
+	}
+
+	// Behaves like schedule(...).release() but skips the Job bookkeeping: starts the work and keeps no handle.
+	// A result is discarded; an exception the work throws calls std::terminate.
+	template <class T>
+	void fire_and_forget(Task<T> task) {
+		fassert(task.valid(), "fire_and_forget: empty Task");
+		_dispatch(detail::detached_body(std::move(task)).handle);
+	}
+
+	template <class F, class... Args>
+		requires std::invocable<F, Args...>
+	void fire_and_forget(F f, Args... args) {
+		fire_and_forget(task_from(std::move(f), std::move(args)...));
 	}
 
 	// Queues every task on a worker now; the Job completes when all have. Results keep task order, void becomes

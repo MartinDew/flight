@@ -28,8 +28,8 @@ int main() {
 		++polls;
 	std::println("checksum {} after {} polls", checksum.result(), polls);
 
-	// Fire and forget: the job still runs; an exception nobody reads calls std::terminate.
-	(void)scheduler.schedule([] { std::println("background work"); });
+	// Fire and forget: no handle is kept; an exception the work throws calls std::terminate.
+	scheduler.fire_and_forget([] { std::println("background work"); });
 
 	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;

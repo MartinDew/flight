@@ -54,7 +54,7 @@ A `Task<T>` is a recipe: a coroutine that does nothing until something starts it
 
 - **Plain code** (`main`, a frame loop) can't `co_await`. Poll `job.done()` and read `job.result()`, or block with `job.wait()`.
 - **Inside a task**, `co_await std::move(job)`.
-- **Not at all**: drop the job for fire-and-forget.
+- **Not at all**: fire and forget with `scheduler.fire_and_forget(...)`.
 
 ```cpp
 import std;
@@ -83,8 +83,8 @@ int main() {
 		++polls;
 	std::println("checksum {} after {} polls", checksum.result(), polls);
 
-	// Fire and forget: the job still runs; an exception nobody reads calls std::terminate.
-	(void)scheduler.schedule([] { std::println("background work"); });
+	// Fire and forget: no handle is kept; an exception the work throws calls std::terminate.
+	scheduler.fire_and_forget([] { std::println("background work"); });
 
 	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;
@@ -117,7 +117,7 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 - `scheduler.schedule(task)` queues `task` on a worker right away and returns a `Job<T>`. If a worker finds the queue full, the task runs inline there before `schedule` returns.
 - `scheduler.schedule(f, args...)` does the same for a plain function, lambda or other callable; it is `schedule(task_from(f, args...))`. A callable that returns a `Task` is awaited, so the result is `Job<T>`, not `Job<Task<T>>`.
 - `scheduler.when_all(...)` queues several tasks on workers right away and returns one `Job` for all of them; see [Combining](#combining).
-- For fire-and-forget, drop the job: `(void)scheduler.schedule(...)`. `Job` is `[[nodiscard]]`, so the cast marks the drop as deliberate. The work still runs; an exception nobody reads calls `std::terminate`.
+- `scheduler.fire_and_forget(...)` starts work without keeping a handle. It takes the same arguments as `schedule` and is provided for ease of use: it behaves like `scheduler.schedule(...).release()`, using a lighter frame with no `Job` bookkeeping. A result is discarded, and an exception the work throws calls `std::terminate`, since nothing can read it.
 - After `co_await` on a job, a coroutine continues on the worker that finished it (or inline, if it was already done), not on the thread that started it.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 
@@ -135,7 +135,7 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 - From plain code (a frame loop, for example), check `job.done()` and then read `job.result()`. It returns the value or rethrows.
 - `job.wait()` blocks the calling thread until the job is done, then returns the value or rethrows. It's the plain-code counterpart of `co_await`. **Never call it from a worker thread** (inside a task); it asserts if you do, because it would hold the worker hostage. Use `co_await` there.
 - A job's result is read once: by one `co_await`, one `result()` or one `wait()`. Reading it twice asserts.
-- Jobs are move-only. Dropping one doesn't stop the work. If that work throws and nobody reads the result, the program calls `std::terminate`.
+- Jobs are move-only and `[[nodiscard]]`, so an ignored `schedule(...)` result is a compiler warning. Dropping a job, or giving up its handle with `job.release()`, doesn't stop the work. If that work throws and nobody reads the result, the program calls `std::terminate`.
 
 ```cpp
 flight::Job<Texture> texture = scheduler.schedule(load_texture("hero.png"));

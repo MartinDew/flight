@@ -114,7 +114,7 @@ int main() {
 		std::atomic<int> done { 0 };
 		const auto start = Clock::now();
 		for (int i = 0; i < jobs; ++i)
-			(void)scheduler.schedule(empty_job(done));
+			scheduler.fire_and_forget(empty_job(done));
 		while (done.load(std::memory_order_relaxed) != jobs) {
 		}
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();

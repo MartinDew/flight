@@ -172,7 +172,7 @@ TEST(Scheduler, ReserveAndDropThreads) {
 	EXPECT_EQ(scheduler.worker_count(), 3u);
 	std::atomic<int> counter { 0 };
 	for (int i = 0; i < 1000; ++i)
-		(void)scheduler.schedule(bump(counter));
+		scheduler.fire_and_forget(bump(counter));
 	for (int i = 0; i < 50; ++i) {
 		scheduler.reserve_thread();
 		scheduler.drop_thread();
@@ -182,7 +182,7 @@ TEST(Scheduler, ReserveAndDropThreads) {
 TEST(Scheduler, ReservedThreadFinishesItsJob) {
 	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .reserved_threads = 0 } };
 	std::atomic<bool> started { false }, finished { false };
-	(void)scheduler.schedule([&] {
+	scheduler.fire_and_forget([&] {
 		started = true;
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		finished = true;
@@ -195,13 +195,13 @@ TEST(Scheduler, ReservedThreadFinishesItsJob) {
 		std::this_thread::yield();
 }
 
-TEST(Scheduler, MillionDroppedJobsAllRun) {
+TEST(Scheduler, MillionFireAndForgetJobsAllRun) {
 	constexpr int count = 1'000'000;
 	std::atomic<int> counter { 0 };
 	{
 		Scheduler scheduler { small_pool() };
 		for (int i = 0; i < count; ++i)
-			(void)scheduler.schedule(bump(counter));
+			scheduler.fire_and_forget(bump(counter));
 	}
 	EXPECT_EQ(counter.load(), count);
 }
@@ -218,7 +218,7 @@ TEST(Scheduler, FullQueueMakesExternalProducersWait) {
 	{
 		Scheduler scheduler { Scheduler::Config { .worker_count = 1, .queue_capacity = 2 } };
 		for (int i = 0; i < 10'000; ++i)
-			(void)scheduler.schedule(bump(counter));
+			scheduler.fire_and_forget(bump(counter));
 	}
 	EXPECT_EQ(counter.load(), 10'000);
 }
@@ -233,7 +233,7 @@ TEST(Scheduler, DestroyWhileBusyDrainsTheQueue) {
 	{
 		Scheduler busy { small_pool() };
 		for (int i = 0; i < 1'000; ++i)
-			(void)busy.schedule(bump_via_schedule(busy, counter));
+			busy.fire_and_forget(bump_via_schedule(busy, counter));
 	}
 	EXPECT_EQ(counter.load(), 1'000);
 }
@@ -576,14 +576,18 @@ TEST(Job, WhenAllOverRunningJobs) {
 	EXPECT_EQ(scheduler.schedule(sum_jobs(std::move(jobs))).wait(), 338'350);
 }
 
-TEST(Job, DroppedJobKeepsRunning) {
+TEST(Job, DroppedOrReleasedJobKeepsRunning) {
 	std::atomic<int> counter { 0 };
 	{
 		Scheduler scheduler { small_pool() };
-		for (int i = 0; i < 1'000; ++i)
-			(void)scheduler.schedule(bump(counter));
+		for (int i = 0; i < 1'000; ++i) {
+			Job<void> dropped = scheduler.schedule(bump(counter));
+			Job<void> released = scheduler.schedule(bump(counter));
+			released.release();
+			EXPECT_FALSE(released.valid());
+		}
 	}
-	EXPECT_EQ(counter.load(), 1'000);
+	EXPECT_EQ(counter.load(), 2'000);
 }
 
 Task<int> doubled(int value) {
@@ -623,7 +627,7 @@ TEST(JobDeathTest, WaitOnAWorkerAsserts) {
 	EXPECT_DEATH(
 			{
 				Scheduler scheduler { small_pool() };
-				(void)scheduler.schedule(waits_on_a_worker(scheduler)).wait();
+				scheduler.schedule(waits_on_a_worker(scheduler)).wait();
 			},
 			"would block a worker thread"
 	);
@@ -634,7 +638,18 @@ TEST(JobDeathTest, DroppedJobExceptionTerminates) {
 	EXPECT_DEATH(
 			{
 				Scheduler scheduler { small_pool() };
-				(void)scheduler.schedule(throws());
+				Job<int> dropped = scheduler.schedule(throws());
+			},
+			"never read"
+	);
+}
+
+TEST(JobDeathTest, FireAndForgetExceptionTerminates) {
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+	EXPECT_DEATH(
+			{
+				Scheduler scheduler { small_pool() };
+				scheduler.fire_and_forget(throws());
 			},
 			"never read"
 	);
