@@ -186,6 +186,10 @@ Scheduler* Scheduler::current() noexcept {
 	return current_scheduler;
 }
 
+bool detail::on_worker_thread() noexcept {
+	return current_scheduler != nullptr;
+}
+
 uint32_t Scheduler::worker_count() const noexcept {
 	return _state->target.load(std::memory_order_relaxed);
 }

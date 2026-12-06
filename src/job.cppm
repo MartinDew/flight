@@ -2,6 +2,8 @@ module;
 
 #include <cstdint>
 
+#include "flight/defs.h"
+
 export module flight:job;
 
 import std;
@@ -14,6 +16,9 @@ template <class T>
 class Job;
 
 namespace detail {
+
+// True on any Scheduler's worker thread. Defined with the scheduler, which this partition can't import.
+FLIGHT_API bool on_worker_thread() noexcept;
 
 // Job state word: running, done, or the address of the one coroutine awaiting the job (frames are aligned, so > 1).
 inline constexpr uintptr_t JOB_RUNNING = 0;
@@ -75,15 +80,13 @@ JobFrame<T> job_body(Task<T> task) {
 		co_return co_await std::move(task);
 }
 
-struct JobAccess;
-
 // Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
 template <class T, class Launch>
 Job<T> start_job(Task<T> task, Launch&& launch);
 
 } //namespace detail
 
-// A task that is already running. co_await it from a coroutine, or poll done() and read result() from plain code.
+// A running task: co_await it in a coroutine; in plain code, poll done()/result() or block with wait().
 // Dropping it doesn't stop the task; an exception nobody reads calls std::terminate.
 template <class T>
 class [[nodiscard]] Job {
@@ -92,8 +95,6 @@ public:
 
 private:
 	Handle _handle;
-
-	friend struct detail::JobAccess;
 
 	explicit Job(Handle handle) noexcept : _handle(handle) {}
 
@@ -134,6 +135,21 @@ public:
 		return promise.result.take();
 	}
 
+	// Blocks the calling thread until the job is done, then returns result(). The plain-code counterpart of
+	// co_await: never call it on a worker thread, where it would hold the worker hostage.
+	T wait() {
+		fassert(!detail::on_worker_thread(), "Job::wait() would block a worker thread; co_await the job instead");
+		fassert(valid(), "wait() on an empty Job");
+		std::atomic<uintptr_t>& state = _handle.promise().state;
+		for (uintptr_t seen = state.load(std::memory_order_acquire); seen != detail::JOB_DONE;
+			 seen = state.load(std::memory_order_acquire))
+		{
+			fassert(seen == detail::JOB_RUNNING, "Job::wait() on a Job a coroutine is already awaiting");
+			state.wait(seen, std::memory_order_acquire);
+		}
+		return result();
+	}
+
 	auto operator co_await() && noexcept {
 		struct Awaiter {
 			Job& job;
@@ -159,13 +175,6 @@ public:
 };
 
 namespace detail {
-
-struct JobAccess {
-	template <class T>
-	static JobPromise<T>& promise(Job<T>& job) noexcept {
-		return job._handle.promise();
-	}
-};
 
 template <class T, class Launch>
 Job<T> start_job(Task<T> task, Launch&& launch) {

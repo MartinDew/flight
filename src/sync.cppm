@@ -19,73 +19,6 @@ class JobGraph;
 
 namespace detail {
 
-// The waiter returns only at state 2, after the signaller's last access, so the atomic can live on its stack.
-class SyncState {
-	std::atomic<uint32_t> _state { 0 };
-
-public:
-	inline void signal() noexcept {
-		_state.store(1, std::memory_order_release);
-		_state.notify_one();
-		_state.store(2, std::memory_order_release);
-	}
-
-	inline void wait() noexcept {
-		_state.wait(0, std::memory_order_acquire);
-		while (_state.load(std::memory_order_acquire) != 2) {
-		}
-	}
-};
-
-struct SyncWaitFinalAwaiter {
-	inline bool await_ready() const noexcept { return false; }
-	template <class Promise>
-	void await_suspend(std::coroutine_handle<Promise> self) const noexcept {
-		self.promise().state->signal();
-	}
-	inline void await_resume() const noexcept {}
-};
-
-struct SyncWaitTask {
-	struct promise_type {
-		SyncState* state = nullptr;
-
-		inline SyncWaitTask get_return_object() noexcept {
-			return SyncWaitTask { std::coroutine_handle<promise_type>::from_promise(*this) };
-		}
-		inline std::suspend_always initial_suspend() const noexcept { return {}; }
-		inline SyncWaitFinalAwaiter final_suspend() const noexcept { return {}; }
-		inline void return_void() const noexcept {}
-		inline void unhandled_exception() const noexcept { std::terminate(); }
-	};
-
-	std::coroutine_handle<promise_type> handle;
-
-	inline explicit SyncWaitTask(std::coroutine_handle<promise_type> h) noexcept : handle(h) {}
-	inline SyncWaitTask(SyncWaitTask&& other) noexcept : handle(std::exchange(other.handle, {})) {}
-	SyncWaitTask(const SyncWaitTask&) = delete;
-	SyncWaitTask& operator=(const SyncWaitTask&) = delete;
-	SyncWaitTask& operator=(SyncWaitTask&&) = delete;
-	inline ~SyncWaitTask() {
-		if (handle)
-			handle.destroy();
-	}
-};
-
-template <class T>
-SyncWaitTask sync_wait_body(Task<T> task, Result<T>& result) {
-	try {
-		if constexpr (std::is_void_v<T>) {
-			co_await std::move(task);
-			result.set_value();
-		}
-		else
-			result.set_value(co_await std::move(task));
-	} catch (...) {
-		result.set_exception(std::current_exception());
-	}
-}
-
 // JobGraph ----------------------------------------------------------------------------------------------------------
 
 class NodeBase {
@@ -165,34 +98,6 @@ NodeTask node_body(NodeImpl<R>* node, F f) {
 }
 
 } //namespace detail
-
-// Blocks the calling thread until task completes and returns its result. Never call it from a worker thread.
-template <class T>
-T wait_for_task(Task<T> task) {
-	fassert(Scheduler::current() == nullptr, "wait_for_task would block a worker thread; co_await the task instead");
-	detail::Result<T> result;
-	detail::SyncState state;
-	detail::SyncWaitTask waiter = detail::sync_wait_body<T>(std::move(task), result);
-	waiter.handle.promise().state = &state;
-	waiter.handle.resume();
-	state.wait();
-	return result.take();
-}
-
-// Blocks the calling thread until job is done and returns its result. Never call it from a worker thread.
-template <class T>
-T wait_for_task(Job<T> job) {
-	fassert(Scheduler::current() == nullptr, "wait_for_task would block a worker thread; co_await the job instead");
-	fassert(job.valid(), "wait_for_task on an empty Job");
-	std::atomic<uintptr_t>& state = detail::JobAccess::promise(job).state;
-	for (uintptr_t seen = state.load(std::memory_order_acquire); seen != detail::JOB_DONE;
-		 seen = state.load(std::memory_order_acquire))
-	{
-		fassert(seen == detail::JOB_RUNNING, "wait_for_task on a Job a coroutine is already awaiting");
-		state.wait(seen, std::memory_order_acquire);
-	}
-	return job.result();
-}
 
 // Awaits each argument in turn on the awaiting thread and completes when all have. Plain tasks therefore run one
 // after another; Jobs from scheduler.schedule() are already running in parallel. void becomes std::monostate.

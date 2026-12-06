@@ -19,7 +19,7 @@ int main() {
 	flight::Scheduler scheduler;
 
 	// Start now and block until done.
-	std::println("level size: {}", flight::wait_for_task(scheduler.schedule(load_level(scheduler))));
+	std::println("level size: {}", scheduler.schedule(load_level(scheduler)).wait());
 
 	// Start now, collect later: plain callables work too, and the loop keeps going while the job runs.
 	flight::Job<int> checksum = scheduler.schedule([](int seed) { return seed * 31 + 7; }, 42);
@@ -38,6 +38,6 @@ int main() {
 	auto render = frame.add([] { std::println("render"); });
 	physics.precede(render);
 	animation.precede(render);
-	flight::wait_for_task(frame.run(scheduler));
+	frame.run(scheduler).wait();
 	return 0;
 }

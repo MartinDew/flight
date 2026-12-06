@@ -123,7 +123,7 @@ int main() {
 	{
 		constexpr int depth = 18;
 		const auto start = Clock::now();
-		const int leaves = flight::wait_for_task(scheduler.schedule(tree(scheduler, depth)));
+		const int leaves = scheduler.schedule(tree(scheduler, depth)).wait();
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
 		const double tasks = 2.0 * leaves - 1;
 		std::println("  when_all tree depth {}   {:8.1f} Mtasks/s", depth, tasks / seconds / 1e6);
