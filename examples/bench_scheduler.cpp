@@ -1,5 +1,6 @@
 // Throughput benchmarks: the raw atomic_queue variants the scheduler could use, then the scheduler itself.
 #include <atomic_queue/atomic_queue.h>
+#include <cstdint>
 
 import std;
 import flight;
@@ -13,12 +14,12 @@ constexpr unsigned QUEUE_CAPACITY = 4096;
 // Locking baseline. atomic_queue_mutex.h isn't used: it needs pthread spinlocks, missing on Windows and macOS.
 class MutexQueue {
 	std::mutex _mutex;
-	std::vector<std::uintptr_t> _ring = std::vector<std::uintptr_t>(QUEUE_CAPACITY);
+	std::vector<uintptr_t> _ring = std::vector<uintptr_t>(QUEUE_CAPACITY);
 	std::size_t _head = 0;
 	std::size_t _size = 0;
 
 public:
-	bool try_push(std::uintptr_t value) {
+	bool try_push(uintptr_t value) {
 		std::scoped_lock lock { _mutex };
 		if (_size == _ring.size())
 			return false;
@@ -26,7 +27,7 @@ public:
 		return true;
 	}
 
-	bool try_pop(std::uintptr_t& value) {
+	bool try_pop(uintptr_t& value) {
 		std::scoped_lock lock { _mutex };
 		if (_size == 0)
 			return false;
@@ -41,21 +42,21 @@ public:
 template <class Queue>
 double queue_mops(Queue& queue, unsigned threads, unsigned per_producer) {
 	std::atomic<bool> go { false };
-	std::atomic<std::uint64_t> checksum { 0 };
+	std::atomic<uint64_t> checksum { 0 };
 	std::vector<std::jthread> pool;
 	for (unsigned t = 0; t < threads; ++t) {
 		pool.emplace_back([&] {
 			while (!go.load(std::memory_order_acquire)) {
 			}
-			for (std::uintptr_t i = 1; i <= per_producer; ++i)
+			for (uintptr_t i = 1; i <= per_producer; ++i)
 				while (!queue.try_push(i)) {
 				}
 		});
 		pool.emplace_back([&] {
 			while (!go.load(std::memory_order_acquire)) {
 			}
-			std::uint64_t sum = 0;
-			std::uintptr_t item = 0;
+			uint64_t sum = 0;
+			uintptr_t item = 0;
 			for (unsigned i = 0; i < per_producer; ++i) {
 				while (!queue.try_pop(item)) {
 				}
@@ -68,7 +69,7 @@ double queue_mops(Queue& queue, unsigned threads, unsigned per_producer) {
 	go.store(true, std::memory_order_release);
 	pool.clear();
 	const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-	const std::uint64_t expected = std::uint64_t { threads } * per_producer * (per_producer + 1) / 2;
+	const uint64_t expected = uint64_t { threads } * per_producer * (per_producer + 1) / 2;
 	if (checksum.load() != expected)
 		std::println(std::cerr, "checksum mismatch");
 	return threads * double(per_producer) / seconds / 1e6;
@@ -94,8 +95,8 @@ int main() {
 
 	std::println("queue throughput, Mops/s    {:>8} {:>8} {:>8}", "B", "B2", "Mutex");
 	for (unsigned pairs = 1; pairs <= max_pairs; pairs *= 2) {
-		atomic_queue::AtomicQueueB<std::uintptr_t> b { QUEUE_CAPACITY };
-		atomic_queue::AtomicQueueB2<std::uintptr_t> b2 { QUEUE_CAPACITY };
+		atomic_queue::AtomicQueueB<uintptr_t> b { QUEUE_CAPACITY };
+		atomic_queue::AtomicQueueB2<uintptr_t> b2 { QUEUE_CAPACITY };
 		MutexQueue mutex;
 		std::println(
 				"  {:2} producer/consumer pairs {:8.1f} {:8.1f} {:8.1f}",
@@ -122,7 +123,7 @@ int main() {
 	{
 		constexpr int depth = 18;
 		const auto start = Clock::now();
-		const int leaves = flight::sync_wait(scheduler.schedule(tree(scheduler, depth)));
+		const int leaves = flight::wait_for_task(scheduler.schedule(tree(scheduler, depth)));
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
 		const double tasks = 2.0 * leaves - 1;
 		std::println("  when_all tree depth {}   {:8.1f} Mtasks/s", depth, tasks / seconds / 1e6);

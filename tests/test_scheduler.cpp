@@ -100,38 +100,38 @@ Task<void> fan_out_via_when_all(Scheduler& scheduler, std::atomic<int>& counter,
 
 TEST(Scheduler, SyncWaitReturnsTheResult) {
 	Scheduler scheduler { small_pool() };
-	EXPECT_EQ(flight::sync_wait(scheduler.schedule(answer())), 42);
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule(answer())), 42);
 }
 
 TEST(Scheduler, SyncWaitRethrows) {
 	Scheduler scheduler { small_pool() };
-	EXPECT_THROW(flight::sync_wait(scheduler.schedule(throws())), std::runtime_error);
+	EXPECT_THROW(flight::wait_for_task(scheduler.schedule(throws())), std::runtime_error);
 }
 
 TEST(Scheduler, CoAwaitRethrowsIntoTheAwaiter) {
 	Scheduler scheduler { small_pool() };
-	EXPECT_EQ(flight::sync_wait(catches(scheduler)), -1);
+	EXPECT_EQ(flight::wait_for_task(catches(scheduler)), -1);
 }
 
 TEST(Scheduler, ScheduleRunsTheTaskOnAWorker) {
 	Scheduler scheduler { small_pool() };
-	EXPECT_EQ(flight::sync_wait(scheduler.schedule(current_scheduler())), &scheduler);
-	EXPECT_NE(flight::sync_wait(scheduler.schedule(current_thread())), std::this_thread::get_id());
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule(current_scheduler())), &scheduler);
+	EXPECT_NE(flight::wait_for_task(scheduler.schedule(current_thread())), std::this_thread::get_id());
 	EXPECT_EQ(Scheduler::current(), nullptr);
 }
 
 TEST(Scheduler, UnscheduledTaskRunsOnTheCallingThread) {
-	EXPECT_EQ(flight::sync_wait(current_scheduler()), nullptr);
-	EXPECT_EQ(flight::sync_wait(current_thread()), std::this_thread::get_id());
+	EXPECT_EQ(flight::wait_for_task(current_scheduler()), nullptr);
+	EXPECT_EQ(flight::wait_for_task(current_thread()), std::this_thread::get_id());
 }
 
 TEST(Scheduler, ScheduleVoidAndReferenceResults) {
 	Scheduler scheduler { small_pool() };
 	std::atomic<int> counter { 0 };
-	flight::sync_wait(scheduler.schedule(bump(counter)));
+	flight::wait_for_task(scheduler.schedule(bump(counter)));
 	EXPECT_EQ(counter.load(), 1);
 	int target = 1;
-	flight::sync_wait(scheduler.schedule(pick(target))) = 2;
+	flight::wait_for_task(scheduler.schedule(pick(target))) = 2;
 	EXPECT_EQ(target, 2);
 }
 
@@ -192,7 +192,7 @@ TEST(Scheduler, MillionSpawnsAllRun) {
 TEST(Scheduler, FullQueueOnAWorkerRunsInline) {
 	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .queue_capacity = 2 } };
 	std::atomic<int> counter { 0 };
-	flight::sync_wait(scheduler.schedule(fan_out_via_schedule(scheduler, counter, 10'000)));
+	flight::wait_for_task(scheduler.schedule(fan_out_via_schedule(scheduler, counter, 10'000)));
 	EXPECT_EQ(counter.load(), 10'000);
 }
 
@@ -225,7 +225,7 @@ TEST(Scheduler, DestroyWhileBusyDrainsTheQueue) {
 
 TEST(WhenAll, VectorKeepsResultsInOrder) {
 	Scheduler scheduler { small_pool() };
-	const std::vector<int> results = flight::sync_wait(squares_via_schedule(scheduler, 10'000));
+	const std::vector<int> results = flight::wait_for_task(squares_via_schedule(scheduler, 10'000));
 	ASSERT_EQ(results.size(), 10'000u);
 	for (int i = 0; i < 10'000; ++i)
 		ASSERT_EQ(results[i], i * i);
@@ -234,14 +234,14 @@ TEST(WhenAll, VectorKeepsResultsInOrder) {
 TEST(WhenAll, VectorOfVoid) {
 	Scheduler scheduler { small_pool() };
 	std::atomic<int> counter { 0 };
-	flight::sync_wait(fan_out_via_schedule(scheduler, counter, 100));
+	flight::wait_for_task(fan_out_via_schedule(scheduler, counter, 100));
 	EXPECT_EQ(counter.load(), 100);
 }
 
 TEST(WhenAll, VariadicMixesVoidAndValues) {
 	Scheduler scheduler { small_pool() };
 	std::atomic<int> counter { 0 };
-	auto [number, nothing, text] = flight::sync_wait(
+	auto [number, nothing, text] = flight::wait_for_task(
 			flight::when_all(
 					scheduler.schedule(square(7)), scheduler.schedule(bump(counter)), scheduler.schedule(greet())
 			)
@@ -253,7 +253,7 @@ TEST(WhenAll, VariadicMixesVoidAndValues) {
 }
 
 TEST(WhenAll, FreeWhenAllRunsPlainTasksOnTheAwaitingThread) {
-	auto [where] = flight::sync_wait(flight::when_all(current_scheduler()));
+	auto [where] = flight::wait_for_task(flight::when_all(current_scheduler()));
 	EXPECT_EQ(where, nullptr);
 }
 
@@ -262,7 +262,7 @@ TEST(WhenAll, FreeWhenAllRunsPlainTasksOnTheAwaitingThread) {
 TEST(SchedulerWhenAll, RunsPlainTasksOnWorkers) {
 	Scheduler scheduler { small_pool() };
 	auto [a, b, c] =
-			flight::sync_wait(scheduler.when_all(current_scheduler(), current_scheduler(), current_scheduler()));
+			flight::wait_for_task(scheduler.when_all(current_scheduler(), current_scheduler(), current_scheduler()));
 	EXPECT_EQ(a, &scheduler);
 	EXPECT_EQ(b, &scheduler);
 	EXPECT_EQ(c, &scheduler);
@@ -271,14 +271,14 @@ TEST(SchedulerWhenAll, RunsPlainTasksOnWorkers) {
 TEST(SchedulerWhenAll, RunsTasksConcurrently) {
 	Scheduler scheduler { small_pool() };
 	std::atomic<int> arrived { 0 };
-	auto [first, second] = flight::sync_wait(scheduler.when_all(rendezvous(arrived, 2), rendezvous(arrived, 2)));
+	auto [first, second] = flight::wait_for_task(scheduler.when_all(rendezvous(arrived, 2), rendezvous(arrived, 2)));
 	EXPECT_TRUE(first);
 	EXPECT_TRUE(second);
 }
 
 TEST(SchedulerWhenAll, VectorKeepsResultsInOrder) {
 	Scheduler scheduler { small_pool() };
-	const std::vector<int> results = flight::sync_wait(squares_via_when_all(scheduler, 10'000));
+	const std::vector<int> results = flight::wait_for_task(squares_via_when_all(scheduler, 10'000));
 	ASSERT_EQ(results.size(), 10'000u);
 	for (int i = 0; i < 10'000; ++i)
 		ASSERT_EQ(results[i], i * i);
@@ -287,7 +287,7 @@ TEST(SchedulerWhenAll, VectorKeepsResultsInOrder) {
 TEST(SchedulerWhenAll, VariadicMixesVoidAndValues) {
 	Scheduler scheduler { small_pool() };
 	std::atomic<int> counter { 0 };
-	auto [number, nothing] = flight::sync_wait(scheduler.when_all(square(7), bump(counter)));
+	auto [number, nothing] = flight::wait_for_task(scheduler.when_all(square(7), bump(counter)));
 	static_assert(std::is_same_v<decltype(nothing), std::monostate>);
 	EXPECT_EQ(number, 49);
 	EXPECT_EQ(counter.load(), 1);
@@ -295,20 +295,20 @@ TEST(SchedulerWhenAll, VariadicMixesVoidAndValues) {
 
 TEST(SchedulerWhenAll, RethrowsAChildsException) {
 	Scheduler scheduler { small_pool() };
-	EXPECT_THROW(flight::sync_wait(scheduler.when_all(square(2), throws())), std::runtime_error);
+	EXPECT_THROW(flight::wait_for_task(scheduler.when_all(square(2), throws())), std::runtime_error);
 }
 
 TEST(SchedulerWhenAll, FullQueueFromOffThePool) {
 	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .queue_capacity = 2 } };
 	std::atomic<int> counter { 0 };
-	flight::sync_wait(fan_out_via_when_all(scheduler, counter, 10'000));
+	flight::wait_for_task(fan_out_via_when_all(scheduler, counter, 10'000));
 	EXPECT_EQ(counter.load(), 10'000);
 }
 
 TEST(SchedulerWhenAll, FullQueueOnAWorkerRunsInline) {
 	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .queue_capacity = 2 } };
 	std::atomic<int> counter { 0 };
-	flight::sync_wait(scheduler.schedule(fan_out_via_when_all(scheduler, counter, 10'000)));
+	flight::wait_for_task(scheduler.schedule(fan_out_via_when_all(scheduler, counter, 10'000)));
 	EXPECT_EQ(counter.load(), 10'000);
 }
 
@@ -327,7 +327,7 @@ TEST(JobGraph, DiamondRunsInDependencyOrder) {
 	a.precede(c);
 	b.precede(d);
 	c.precede(d);
-	flight::sync_wait(graph.run(scheduler));
+	flight::wait_for_task(graph.run(scheduler));
 	EXPECT_LT(order[0], order[1]);
 	EXPECT_LT(order[0], order[2]);
 	EXPECT_LT(order[1], order[3]);
@@ -341,7 +341,7 @@ TEST(JobGraph, NodeResults) {
 	auto value = graph.add([] { return 21; });
 	auto unique = graph.add([owned = std::make_unique<int>(5)] { return *owned * 2; });
 	auto from_task = graph.add([]() -> Task<std::string> { co_return "task"; });
-	flight::sync_wait(graph.run(scheduler));
+	flight::wait_for_task(graph.run(scheduler));
 	EXPECT_EQ(value.result(), 21);
 	EXPECT_EQ(unique.result(), 10);
 	EXPECT_EQ(from_task.result(), "task");
@@ -353,7 +353,7 @@ TEST(JobGraph, ResultRethrowsTheNodesException) {
 	auto before = graph.add([] {});
 	auto failing = graph.add([]() -> int { throw std::logic_error("node failed"); });
 	before.precede(failing);
-	flight::sync_wait(graph.run(scheduler));
+	flight::wait_for_task(graph.run(scheduler));
 	EXPECT_THROW(failing.result(), std::logic_error);
 }
 
@@ -368,7 +368,7 @@ TEST(JobGraph, SinkSeesEveryPredecessor) {
 		root.precede(middle);
 		middle.precede(sink);
 	}
-	flight::sync_wait(graph.run(scheduler));
+	flight::wait_for_task(graph.run(scheduler));
 	EXPECT_EQ(sink.result(), 1'000);
 }
 
@@ -415,27 +415,27 @@ Task<std::pair<int, Scheduler*>> use_custom_awaiter(Scheduler& scheduler) {
 }
 
 TEST(TaskTypes, NoDefaultConstructor) {
-	EXPECT_EQ(flight::sync_wait(make_no_default()).value, 3);
+	EXPECT_EQ(flight::wait_for_task(make_no_default()).value, 3);
 }
 
 TEST(TaskTypes, MoveOnlyResult) {
-	EXPECT_EQ(*flight::sync_wait(make_unique_int()), 9);
+	EXPECT_EQ(*flight::wait_for_task(make_unique_int()), 9);
 }
 
 TEST(TaskTypes, ReferenceResult) {
 	int target = 1;
-	int& ref = flight::sync_wait(pick(target));
+	int& ref = flight::wait_for_task(pick(target));
 	ref = 2;
 	EXPECT_EQ(target, 2);
 }
 
 TEST(TaskTypes, ThrowingMoveConstructor) {
-	EXPECT_EQ(flight::sync_wait(make_throwing_move()).value, 4);
+	EXPECT_EQ(flight::wait_for_task(make_throwing_move()).value, 4);
 }
 
 TEST(TaskTypes, UserAwaiterResumesThroughEnqueueJob) {
 	Scheduler scheduler { small_pool() };
-	const auto [value, current] = flight::sync_wait(use_custom_awaiter(scheduler));
+	const auto [value, current] = flight::wait_for_task(use_custom_awaiter(scheduler));
 	EXPECT_EQ(value, 7);
 	EXPECT_EQ(current, &scheduler);
 }
@@ -443,7 +443,7 @@ TEST(TaskTypes, UserAwaiterResumesThroughEnqueueJob) {
 TEST(TaskTypes, TaskFromMovesCallableAndArguments) {
 	auto bound =
 			flight::task_from([](std::unique_ptr<int> p, int add) { return *p + add; }, std::make_unique<int>(1), 2);
-	EXPECT_EQ(flight::sync_wait(std::move(bound)), 3);
+	EXPECT_EQ(flight::wait_for_task(std::move(bound)), 3);
 }
 
 } //namespace

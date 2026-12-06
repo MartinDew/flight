@@ -1,5 +1,7 @@
 module;
 
+#include <cstdint>
+
 #include "flight/defs.h"
 
 export module flight:sync;
@@ -16,11 +18,11 @@ class JobGraph;
 
 namespace detail {
 
-// sync_wait ---------------------------------------------------------------------------------------------------------
+// wait_for_task ---------------------------------------------------------------------------------------------------------
 
 // The waiter returns only at state 2, after the signaller's last access, so the atomic can live on its stack.
 class SyncState {
-	std::atomic<std::uint32_t> _state { 0 };
+	std::atomic<uint32_t> _state { 0 };
 
 public:
 	inline void signal() noexcept {
@@ -93,8 +95,8 @@ public:
 	std::size_t index = 0;
 	std::coroutine_handle<> body;
 	std::vector<NodeBase*> successors;
-	std::uint32_t dependency_count = 0;
-	std::atomic<std::uint32_t> pending { 0 };
+	uint32_t dependency_count = 0;
+	std::atomic<uint32_t> pending { 0 };
 
 	NodeBase() = default;
 	NodeBase(const NodeBase&) = delete;
@@ -177,8 +179,8 @@ NodeTask node_body(NodeImpl<R>* node, F f) {
 
 // Blocks the calling thread until task completes and returns its result. Never call it from a worker thread.
 template <class T>
-T sync_wait(Task<T> task) {
-	fassert(Scheduler::current() == nullptr, "sync_wait would block a worker thread; co_await the task instead");
+T wait_for_task(Task<T> task) {
+	fassert(Scheduler::current() == nullptr, "wait_for_task would block a worker thread; co_await the task instead");
 	detail::Result<T> result;
 	detail::SyncState state;
 	detail::SyncWaitTask waiter = detail::sync_wait_body<T>(std::move(task), result);
@@ -245,7 +247,7 @@ class JobGraph {
 	}
 
 	inline void _validate_acyclic() const {
-		std::vector<std::uint32_t> pending(_nodes.size());
+		std::vector<uint32_t> pending(_nodes.size());
 		std::vector<detail::NodeBase*> ready;
 		for (const auto& node : _nodes) {
 			pending[node->index] = node->dependency_count;

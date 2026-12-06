@@ -1,5 +1,7 @@
 module;
 
+#include <cstdint>
+
 #include "flight/defs.h"
 
 export module flight:scheduler;
@@ -15,10 +17,10 @@ class FLIGHT_API Scheduler {
 public:
 	struct Config {
 		// 0 picks hardware_concurrency() - reserved_threads, clamped to at least one worker.
-		std::uint32_t worker_count = 0;
-		std::uint32_t reserved_threads = 1;
+		uint32_t worker_count = 0;
+		uint32_t reserved_threads = 1;
 		// Rounded up to a power of two, minimum 64 (atomic_queue's index shuffling).
-		std::uint32_t queue_capacity = 4096;
+		uint32_t queue_capacity = 4096;
 	};
 
 private:
@@ -77,8 +79,8 @@ public:
 	void spawn(Task<void> task);
 
 	// Number of workers in the pool, not counting ones already asked to exit.
-	std::uint32_t worker_count() const noexcept;
-	std::uint32_t reserved_threads() const noexcept;
+	uint32_t worker_count() const noexcept;
+	uint32_t reserved_threads() const noexcept;
 
 	// Hands one hardware thread back to the system: a worker exits after the job it is running, never mid-job.
 	// Returns false (and changes nothing) if that would leave no worker. Doesn't block.

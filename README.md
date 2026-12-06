@@ -4,7 +4,7 @@ A small C++23 coroutine job system, built as a C++ module (`import flight;`). It
 
 - **`Scheduler`**: a worker thread pool fed by a lock-free MPMC queue ([atomic_queue](https://github.com/max0x7ba/atomic_queue)).
 - **`Task<T>`**: a lazy, move-only coroutine type. Nothing runs until it is awaited.
-- **`sync_wait`, `when_all`, `Scheduler::when_all`**: block on a task from a non-worker thread, or run tasks in parallel and gather results.
+- **`wait_for_task`, `when_all`, `Scheduler::when_all`**: block on a task from a non-worker thread, or run tasks in parallel and gather results.
 - **`JobGraph`**: a dependency graph of callables, each run on the scheduler once its predecessors finish.
 
 ## Requirements
@@ -65,7 +65,7 @@ flight::Task<int> load_level(flight::Scheduler& scheduler) {
 
 int main() {
 	flight::Scheduler scheduler;
-	std::println("level size: {}", flight::sync_wait(scheduler.schedule(load_level(scheduler))));
+	std::println("level size: {}", flight::wait_for_task(scheduler.schedule(load_level(scheduler))));
 
 	// A dependency graph: render runs after physics and animation.
 	flight::JobGraph frame;
@@ -74,7 +74,7 @@ int main() {
 	auto render    = frame.add([] { std::println("render"); });
 	physics.precede(render);
 	animation.precede(render);
-	flight::sync_wait(frame.run(scheduler));
+	flight::wait_for_task(frame.run(scheduler));
 }
 ```
 
@@ -93,7 +93,7 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 
 `scheduler.reserve_thread()` retires one worker (after its current job; never the last one) and `scheduler.drop_thread()` adds one back. Both return `false` when they can't act.
 
-Tasks never refer to a scheduler; the code that starts a task decides where it runs. A task that is awaited or `sync_wait`ed without a scheduler runs on the calling thread.
+Tasks never refer to a scheduler; the code that starts a task decides where it runs. A task that is awaited or `wait_for_task`ed without a scheduler runs on the calling thread.
 
 - `co_await scheduler.schedule(task)` runs `task` on a worker and returns its result (or rethrows its exception). The awaiting coroutine continues on that worker. If a worker finds the queue full, the task runs inline there rather than blocking.
 - `co_await scheduler.when_all(...)` runs several tasks on workers and waits for all of them; see [Waiting and combining](#waiting-and-combining).
@@ -108,7 +108,7 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 
 ### Waiting and combining
 
-- `sync_wait(task)` blocks the calling thread until the task finishes and returns its result. **Never call it from a worker thread**; it asserts if you do. Use `co_await` there.
+- `wait_for_task(task)` blocks the calling thread until the task finishes and returns its result. **Never call it from a worker thread**; it asserts if you do. Use `co_await` there.
 - `scheduler.when_all(task1, task2, ...)` queues every task on a worker and completes when all have finished. It returns a tuple of results in order (`void` becomes `std::monostate`); passing a `std::vector<Task<T>>` returns a vector instead. The awaiting coroutine resumes on whichever thread finishes last.
 - `flight::when_all(...)` takes the same arguments and returns the same results, but starts each task on the awaiting thread, so plain tasks run one after another. `flight::when_all(scheduler.schedule(a), scheduler.schedule(b))` is equivalent to `scheduler.when_all(a, b)`.
 - If a task throws, awaiting either `when_all` rethrows the exception once every task has finished.
@@ -117,10 +117,10 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 
 - `graph.add(callable)` adds a node. The callable may return a value, `void`, or a `Task`. It returns a `JobNode`.
 - `a.precede(b)` makes `b` wait for `a`. Both nodes must be in the same graph and the graph must not have started. Cycles are caught by an assertion.
-- `co_await graph.run(scheduler)` (or `sync_wait(graph.run(scheduler))`) runs every node once. A graph runs only once.
+- `co_await graph.run(scheduler)` (or `wait_for_task(graph.run(scheduler))`) runs every node once. A graph runs only once.
 - `node.result()` reads a node's value after the run and rethrows anything the node threw.
 
-Contract violations (for example `sync_wait` on a worker, or a dependency cycle) print a message with the source location and call `std::terminate`.
+Contract violations (for example `wait_for_task` on a worker, or a dependency cycle) print a message with the source location and call `std::terminate`.
 
 ## Examples and benchmark
 
