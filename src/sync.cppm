@@ -135,6 +135,7 @@ public:
 class JobGraph {
 	std::vector<std::unique_ptr<detail::NodeBase>> _nodes;
 	Scheduler* _scheduler = nullptr;
+	Priority _priority = Priority::Normal;
 	std::atomic<std::size_t> _remaining { 0 };
 	std::coroutine_handle<> _awaiting;
 	bool _started = false;
@@ -151,7 +152,7 @@ class JobGraph {
 	};
 
 	inline void _dispatch(std::coroutine_handle<> body) {
-		if (!_scheduler->enqueue_job(body))
+		if (!_scheduler->enqueue_job(body, _priority))
 			body.resume();
 	}
 
@@ -175,7 +176,7 @@ class JobGraph {
 		fassert(visited == _nodes.size(), "JobGraph has a dependency cycle");
 	}
 
-	FLIGHT_API Task<void> _run(Scheduler& scheduler);
+	FLIGHT_API Task<void> _run(Scheduler& scheduler, Priority priority);
 
 	inline bool _start(std::coroutine_handle<> caller) {
 		_awaiting = caller;
@@ -231,9 +232,11 @@ public:
 
 	inline std::size_t size() const noexcept { return _nodes.size(); }
 
-	// Starts the root nodes now; the Job completes when every node has run. The graph must outlive it.
-	// Node exceptions are kept per node and rethrown by result().
-	inline Job<void> run(Scheduler& scheduler) { return detail::start_job(_run(scheduler), detail::ResumeInline {}); }
+	// Starts the root nodes now; the Job completes when every node has run. The graph must outlive it. Every node is
+	// queued at priority. Node exceptions are kept per node and rethrown by result().
+	inline Job<void> run(Scheduler& scheduler, Priority priority = Priority::Normal) {
+		return detail::start_job(_run(scheduler, priority), detail::ResumeInline {});
+	}
 };
 
 inline void JobNodeBase::precede(const JobNodeBase& next) const {

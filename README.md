@@ -108,7 +108,7 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 |--------------------|---------|-----------------------------------------------------------------------|
 | `worker_count`     | `0`     | `0` = `hardware_concurrency() - reserved_threads`, at least one worker |
 | `reserved_threads` | `1`     | Hardware threads left free when `worker_count` is `0`                 |
-| `queue_capacity`   | `4096`  | Rounded up to a power of two, minimum 64                              |
+| `queue_capacity`   | `4096`  | Per priority. Rounded up to a power of two, minimum 64                |
 
 `scheduler.reserve_thread()` retires one worker (after its current job; never the last one) and `scheduler.drop_thread()` adds one back. Both return `false` when they can't act.
 
@@ -118,6 +118,7 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 - `scheduler.schedule(f, args...)` does the same for a plain function, lambda or other callable; it is `schedule(task_from(f, args...))`. A callable that returns a `Task` is awaited, so the result is `Job<T>`, not `Job<Task<T>>`.
 - `scheduler.when_all(...)` queues several tasks on workers right away and returns one `Job` for all of them; see [Combining](#combining).
 - `scheduler.fire_and_forget(...)` starts work without keeping a handle. It takes the same arguments as `schedule` and is provided for ease of use: it behaves like `scheduler.schedule(...).release()`, using a lighter frame with no `Job` bookkeeping. A result is discarded, and an exception the work throws calls `std::terminate`, since nothing can read it.
+- Every starting function also takes a leading `flight::Priority` (`High`, `Normal`, `Low`; `Normal` when omitted): `scheduler.schedule(Priority::High, task)`, `scheduler.when_all(Priority::Low, ...)`, `scheduler.fire_and_forget(Priority::Low, f)`, `graph.run(scheduler, Priority::High)`. Each priority has its own queue, and a worker takes from `High` before `Normal` before `Low`; order within a priority is first in, first out. The priority only decides when work first starts: it isn't preempted, and a coroutine resumed after `co_await` continues where the awaited work finished. Strict ordering means a steady stream of `High` work can starve `Low`.
 - After `co_await` on a job, a coroutine continues on the worker that finished it (or inline, if it was already done), not on the thread that started it.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 

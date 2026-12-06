@@ -7,6 +7,7 @@ namespace {
 
 using flight::Job;
 using flight::JobGraph;
+using flight::Priority;
 using flight::Scheduler;
 using flight::Task;
 
@@ -616,6 +617,91 @@ TEST(Job, ScheduleCallableReturningATaskAwaitsIt) {
 	EXPECT_EQ(job.wait(), 42);
 	Job<Scheduler*> where = scheduler.schedule([]() -> Task<Scheduler*> { co_return Scheduler::current(); });
 	EXPECT_EQ(where.wait(), &scheduler);
+}
+
+// One worker is held busy while work is queued, so the pop order is the only thing that decides the run order.
+struct HeldWorker {
+	Scheduler scheduler { Scheduler::Config { .worker_count = 1 } };
+	std::atomic<bool> started { false };
+	std::atomic<bool> release { false };
+	Job<void> gate = scheduler.schedule([this] {
+		started.store(true);
+		while (!release.load())
+			std::this_thread::yield();
+	});
+
+	HeldWorker() { EXPECT_TRUE(becomes_true(started)); }
+};
+
+struct Recorder {
+	std::mutex mutex;
+	std::vector<int> order;
+
+	void add(int id) {
+		std::scoped_lock lock { mutex };
+		order.push_back(id);
+	}
+};
+
+Task<void> record(Recorder& recorder, int id) {
+	recorder.add(id);
+	co_return;
+}
+
+TEST(Priority, HigherQueuesRunFirst) {
+	HeldWorker held;
+	Recorder recorder;
+	std::vector<Job<void>> jobs;
+	jobs.push_back(held.scheduler.schedule(Priority::Low, [&] { recorder.add(2); }));
+	jobs.push_back(held.scheduler.schedule(Priority::Normal, [&] { recorder.add(1); }));
+	jobs.push_back(held.scheduler.schedule(Priority::High, [&] { recorder.add(0); }));
+	held.release.store(true);
+	for (auto& job : jobs)
+		job.wait();
+	EXPECT_EQ(recorder.order, (std::vector<int> { 0, 1, 2 }));
+}
+
+TEST(Priority, DefaultIsNormal) {
+	HeldWorker held;
+	Recorder recorder;
+	std::vector<Job<void>> jobs;
+	jobs.push_back(held.scheduler.schedule(Priority::Low, [&] { recorder.add(2); }));
+	jobs.push_back(held.scheduler.schedule([&] { recorder.add(1); }));
+	jobs.push_back(held.scheduler.schedule(Priority::High, [&] { recorder.add(0); }));
+	held.release.store(true);
+	for (auto& job : jobs)
+		job.wait();
+	EXPECT_EQ(recorder.order, (std::vector<int> { 0, 1, 2 }));
+}
+
+TEST(Priority, FifoWithinAPriority) {
+	HeldWorker held;
+	Recorder recorder;
+	std::vector<Job<void>> jobs;
+	for (int i = 0; i < 8; ++i)
+		jobs.push_back(held.scheduler.schedule(Priority::Low, [&recorder, i] { recorder.add(i); }));
+	held.release.store(true);
+	for (auto& job : jobs)
+		job.wait();
+	EXPECT_EQ(recorder.order, (std::vector<int> { 0, 1, 2, 3, 4, 5, 6, 7 }));
+}
+
+TEST(Priority, WhenAllFireAndForgetAndGraphTakeAPriority) {
+	HeldWorker held;
+	Recorder recorder;
+	std::atomic<bool> forgotten { false };
+	held.scheduler.fire_and_forget(Priority::Low, [&] { forgotten.store(true); });
+	auto low = held.scheduler.when_all(Priority::Low, set_flag(forgotten), answer());
+	auto high = held.scheduler.when_all(Priority::High, record(recorder, 0));
+	JobGraph graph;
+	graph.add([&] { recorder.add(1); });
+	auto graph_job = graph.run(held.scheduler, Priority::High);
+	held.release.store(true);
+	high.wait();
+	graph_job.wait();
+	low.wait();
+	EXPECT_TRUE(becomes_true(forgotten));
+	EXPECT_EQ(recorder.order, (std::vector<int> { 0, 1 }));
 }
 
 Task<int> waits_on_a_worker(Scheduler& scheduler) {

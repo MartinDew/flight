@@ -15,6 +15,7 @@ thread_local Scheduler* current_scheduler = nullptr;
 
 // Attempts made before a thread stops spinning and sleeps on an atomic.
 constexpr int SPIN_COUNT = 64;
+constexpr std::size_t PRIORITY_COUNT = 3;
 
 uint32_t resolve_worker_count(const Scheduler::Config& config) {
 	if (config.worker_count > 0)
@@ -27,7 +28,9 @@ uint32_t resolve_worker_count(const Scheduler::Config& config) {
 
 struct Scheduler::State {
 	// Frames travel as integers: coroutine_handle can't be NIL (not structural), and MSVC rejects a pointer NIL.
-	atomic_queue::AtomicQueueB<uintptr_t> queue;
+	using Queue = atomic_queue::AtomicQueueB<uintptr_t>;
+	// Indexed by Priority; workers scan from High to Low.
+	std::array<Queue, PRIORITY_COUNT> queues;
 	alignas(atomic_queue::CACHE_LINE_SIZE) std::atomic<uint32_t> epoch { 0 };
 	std::atomic<uint32_t> sleepers { 0 };
 	std::atomic<bool> stopping { false };
@@ -48,7 +51,14 @@ struct Scheduler::State {
 	// Workers that are or will stay in the pool (live minus pending retirements).
 	std::atomic<uint32_t> target { 0 };
 
-	explicit State(uint32_t capacity) : queue(capacity) {}
+	explicit State(uint32_t capacity) : queues { Queue(capacity), Queue(capacity), Queue(capacity) } {}
+
+	bool all_empty() const noexcept {
+		for (const auto& queue : queues)
+			if (!queue.was_empty())
+				return false;
+		return true;
+	}
 
 	// Needs pool_mutex.
 	void spawn_worker(Scheduler* owner) {
@@ -102,9 +112,11 @@ struct Scheduler::State {
 
 	bool pop(uintptr_t& job) noexcept {
 		for (int i = 0; i < SPIN_COUNT; ++i) {
-			if (queue.try_pop(job)) {
-				on_popped();
-				return true;
+			for (auto& queue : queues) {
+				if (queue.try_pop(job)) {
+					on_popped();
+					return true;
+				}
 			}
 			atomic_queue::spin_loop_pause();
 		}
@@ -116,7 +128,7 @@ struct Scheduler::State {
 		// Pairs with the fence in wake_one: the producer sees this sleeper, or this thread sees its push.
 		std::atomic_thread_fence(std::memory_order_seq_cst);
 		const uint32_t seen = epoch.load(std::memory_order_seq_cst);
-		if (queue.was_empty() && !stopping.load(std::memory_order_seq_cst) &&
+		if (all_empty() && !stopping.load(std::memory_order_seq_cst) &&
 			pending_retire.load(std::memory_order_seq_cst) == 0)
 			epoch.wait(seen, std::memory_order_seq_cst);
 		sleepers.fetch_sub(1, std::memory_order_relaxed);
@@ -130,7 +142,7 @@ struct Scheduler::State {
 		}
 	}
 
-	void push_blocking(uintptr_t job) noexcept {
+	void push_blocking(Queue& queue, uintptr_t job) noexcept {
 		for (int i = 0; i < SPIN_COUNT; ++i) {
 			atomic_queue::spin_loop_pause();
 			if (queue.try_push(job))
@@ -227,13 +239,15 @@ bool Scheduler::drop_thread() {
 	return true;
 }
 
-bool Scheduler::enqueue_job(std::coroutine_handle<> job) {
+bool Scheduler::enqueue_job(std::coroutine_handle<> job, Priority priority) {
 	fassert(static_cast<bool>(job), "enqueue_job: null coroutine handle");
+	fassert(static_cast<std::size_t>(priority) < PRIORITY_COUNT, "enqueue_job: invalid Priority");
+	auto& queue = _state->queues[static_cast<std::size_t>(priority)];
 	const auto address = reinterpret_cast<uintptr_t>(job.address());
-	if (!_state->queue.try_push(address)) {
+	if (!queue.try_push(address)) {
 		if (current_scheduler == this)
 			return false;
-		_state->push_blocking(address);
+		_state->push_blocking(queue, address);
 	}
 	_state->wake_one();
 	return true;
