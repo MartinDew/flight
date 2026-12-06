@@ -16,7 +16,7 @@ public:
 	struct Config {
 		// 0 picks hardware_concurrency() - reserved_threads, clamped to at least one worker.
 		std::uint32_t worker_count = 0;
-		std::uint32_t reserved_threads = 3;
+		std::uint32_t reserved_threads = 1;
 		// Rounded up to a power of two, minimum 64 (atomic_queue's index shuffling).
 		std::uint32_t queue_capacity = 4096;
 	};
@@ -76,7 +76,15 @@ public:
 	// Runs task on a worker and frees it when done. An exception escaping task calls std::terminate.
 	void spawn(Task<void> task);
 
+	// Number of workers in the pool, not counting ones already asked to exit.
 	std::uint32_t worker_count() const noexcept;
+	std::uint32_t reserved_threads() const noexcept;
+
+	// Hands one hardware thread back to the system: a worker exits after the job it is running, never mid-job.
+	// Returns false (and changes nothing) if that would leave no worker. Doesn't block.
+	bool reserve_thread();
+	// Undoes one reserve_thread() by adding a worker (or cancelling a pending exit). False if nothing is reserved.
+	bool drop_thread();
 
 	// The scheduler that owns the calling worker thread, or nullptr off the pool.
 	static Scheduler* current() noexcept;

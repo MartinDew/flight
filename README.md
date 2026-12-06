@@ -88,8 +88,10 @@ flight::Scheduler scheduler({ .worker_count = 8, .queue_capacity = 8192 });
 | `Config` field     | Default | Meaning                                                               |
 |--------------------|---------|-----------------------------------------------------------------------|
 | `worker_count`     | `0`     | `0` = `hardware_concurrency() - reserved_threads`, at least one worker |
-| `reserved_threads` | `3`     | Hardware threads left free when `worker_count` is `0`                 |
+| `reserved_threads` | `1`     | Hardware threads left free when `worker_count` is `0`                 |
 | `queue_capacity`   | `4096`  | Rounded up to a power of two, minimum 64                              |
+
+`scheduler.reserve_thread()` retires one worker (after its current job; never the last one) and `scheduler.drop_thread()` adds one back. Both return `false` when they can't act.
 
 Tasks never refer to a scheduler; the code that starts a task decides where it runs. A task that is awaited or `sync_wait`ed without a scheduler runs on the calling thread.
 

@@ -33,9 +33,48 @@ struct Scheduler::State {
 	alignas(atomic_queue::CACHE_LINE_SIZE) std::atomic<std::uint32_t> space { 0 };
 	std::atomic<std::uint32_t> full_waiters { 0 };
 	std::atomic<std::int64_t> live_detached { 0 };
-	std::vector<std::jthread> workers;
+
+	struct Worker {
+		std::jthread thread;
+		std::atomic<bool> exited { false };
+	};
+
+	// Guards workers, reserved and the spawn/cancel decisions; list nodes keep Worker addresses stable.
+	std::mutex pool_mutex;
+	std::list<Worker> workers;
+	std::uint32_t reserved = 0;
+	// Workers asked to exit; each one claims a slot only between jobs, so a running job always finishes.
+	std::atomic<std::uint32_t> pending_retire { 0 };
+	// Workers that are or will stay in the pool (live minus pending retirements).
+	std::atomic<std::uint32_t> target { 0 };
 
 	explicit State(std::uint32_t capacity) : queue(capacity) {}
+
+	// Needs pool_mutex.
+	void spawn_worker(Scheduler* owner) {
+		Worker& worker = workers.emplace_back();
+		try {
+			worker.thread = std::jthread([this, owner, &worker] { run(owner, worker); });
+		} catch (...) {
+			workers.pop_back();
+			throw;
+		}
+		target.fetch_add(1, std::memory_order_relaxed);
+	}
+
+	// Needs pool_mutex. Joins workers that have already left their loop.
+	void reap() {
+		std::erase_if(workers, [](Worker& worker) { return worker.exited.load(std::memory_order_acquire); });
+	}
+
+	bool try_retire() noexcept {
+		std::uint32_t pending = pending_retire.load(std::memory_order_seq_cst);
+		while (pending > 0) {
+			if (pending_retire.compare_exchange_weak(pending, pending - 1, std::memory_order_seq_cst))
+				return true;
+		}
+		return false;
+	}
 
 	void stop() noexcept {
 		stopping.store(true, std::memory_order_seq_cst);
@@ -43,9 +82,11 @@ struct Scheduler::State {
 		epoch.notify_all();
 	}
 
-	void run(Scheduler* owner) {
+	void run(Scheduler* owner, Worker& self) {
 		current_scheduler = owner;
 		for (;;) {
+			if (try_retire())
+				break;
 			std::uintptr_t job = 0;
 			if (pop(job)) {
 				std::coroutine_handle<>::from_address(reinterpret_cast<void*>(job)).resume();
@@ -56,6 +97,7 @@ struct Scheduler::State {
 			sleep();
 		}
 		current_scheduler = nullptr;
+		self.exited.store(true, std::memory_order_release);
 	}
 
 	bool pop(std::uintptr_t& job) noexcept {
@@ -74,7 +116,8 @@ struct Scheduler::State {
 		// Pairs with the fence in wake_one: the producer sees this sleeper, or this thread sees its push.
 		std::atomic_thread_fence(std::memory_order_seq_cst);
 		const std::uint32_t seen = epoch.load(std::memory_order_seq_cst);
-		if (queue.was_empty() && !stopping.load(std::memory_order_seq_cst))
+		if (queue.was_empty() && !stopping.load(std::memory_order_seq_cst) &&
+			pending_retire.load(std::memory_order_seq_cst) == 0)
 			epoch.wait(seen, std::memory_order_seq_cst);
 		sleepers.fetch_sub(1, std::memory_order_relaxed);
 	}
@@ -141,10 +184,10 @@ Scheduler::Scheduler() : Scheduler(Config {}) {
 
 Scheduler::Scheduler(const Config& config) : _state(std::make_unique<State>(config.queue_capacity)) {
 	const std::uint32_t count = resolve_worker_count(config);
-	_state->workers.reserve(count);
+	_state->reserved = config.reserved_threads;
 	try {
 		for (std::uint32_t i = 0; i < count; ++i)
-			_state->workers.emplace_back([this] { _state->run(this); });
+			_state->spawn_worker(this);
 	} catch (...) {
 		_state->stop();
 		throw;
@@ -155,7 +198,10 @@ Scheduler::~Scheduler() {
 	fassert(current_scheduler != this, "a Scheduler can't be destroyed from one of its own workers");
 	_state->stop();
 	// Workers drain the queue before exiting, so this join also finishes queued work.
-	_state->workers.clear();
+	{
+		std::scoped_lock lock { _state->pool_mutex };
+		_state->workers.clear();
+	}
 #ifndef NDEBUG
 	fassert(_state->live_detached.load() == 0, "Scheduler destroyed while spawned tasks were still suspended");
 #endif
@@ -166,7 +212,40 @@ Scheduler* Scheduler::current() noexcept {
 }
 
 std::uint32_t Scheduler::worker_count() const noexcept {
-	return static_cast<std::uint32_t>(_state->workers.size());
+	return _state->target.load(std::memory_order_relaxed);
+}
+
+std::uint32_t Scheduler::reserved_threads() const noexcept {
+	std::scoped_lock lock { _state->pool_mutex };
+	return _state->reserved;
+}
+
+bool Scheduler::reserve_thread() {
+	std::scoped_lock lock { _state->pool_mutex };
+	if (_state->target.load(std::memory_order_relaxed) <= 1)
+		return false;
+	++_state->reserved;
+	_state->target.fetch_sub(1, std::memory_order_relaxed);
+	_state->pending_retire.fetch_add(1, std::memory_order_seq_cst);
+	// Same fence/epoch handshake as stop(): a sleeper either sees the retirement or wakes for it.
+	_state->epoch.fetch_add(1, std::memory_order_seq_cst);
+	_state->epoch.notify_all();
+	_state->reap();
+	return true;
+}
+
+bool Scheduler::drop_thread() {
+	std::scoped_lock lock { _state->pool_mutex };
+	if (_state->reserved == 0)
+		return false;
+	// Cancelling a retirement nobody has claimed yet keeps that worker instead of starting another.
+	if (_state->try_retire())
+		_state->target.fetch_add(1, std::memory_order_relaxed);
+	else
+		_state->spawn_worker(this);
+	--_state->reserved;
+	_state->reap();
+	return true;
 }
 
 bool Scheduler::enqueue_job(std::coroutine_handle<> job) {

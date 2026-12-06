@@ -142,6 +142,42 @@ TEST(Scheduler, WorkerCount) {
 	EXPECT_EQ(reserved_everything.worker_count(), 1u);
 }
 
+TEST(Scheduler, ReserveAndDropThreads) {
+	Scheduler scheduler { Scheduler::Config { .worker_count = 3, .reserved_threads = 0 } };
+	EXPECT_FALSE(scheduler.drop_thread());
+	EXPECT_TRUE(scheduler.reserve_thread());
+	EXPECT_TRUE(scheduler.reserve_thread());
+	EXPECT_FALSE(scheduler.reserve_thread());
+	EXPECT_EQ(scheduler.worker_count(), 1u);
+	EXPECT_EQ(scheduler.reserved_threads(), 2u);
+	EXPECT_TRUE(scheduler.drop_thread());
+	EXPECT_TRUE(scheduler.drop_thread());
+	EXPECT_EQ(scheduler.worker_count(), 3u);
+	std::atomic<int> counter { 0 };
+	for (int i = 0; i < 1000; ++i)
+		scheduler.spawn(bump(counter));
+	for (int i = 0; i < 50; ++i) {
+		scheduler.reserve_thread();
+		scheduler.drop_thread();
+	}
+}
+
+TEST(Scheduler, ReservedThreadFinishesItsJob) {
+	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .reserved_threads = 0 } };
+	std::atomic<bool> started { false }, finished { false };
+	scheduler.spawn(flight::task_from([&] {
+		started = true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		finished = true;
+	}));
+	while (!started)
+		std::this_thread::yield();
+	EXPECT_TRUE(scheduler.reserve_thread());
+	EXPECT_TRUE(scheduler.drop_thread());
+	while (!finished)
+		std::this_thread::yield();
+}
+
 TEST(Scheduler, MillionSpawnsAllRun) {
 	constexpr int count = 1'000'000;
 	std::atomic<int> counter { 0 };
