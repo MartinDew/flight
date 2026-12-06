@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  format:
+    name: clang-format
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pinned like FeatherEngine's CI so both projects format identically; bump together.
+      - name: Install clang-format
+        run: pip install clang-format==23.1.3
+
+      - name: Validate formatting
+        run: python tools/format/validate_format.py
+
+  build:
+    name: ${{ matrix.config.name }} / ${{ matrix.mode }}${{ matrix.config.shared && ' / shared' || '' }}
+    runs-on: ${{ matrix.config.os }}
+    container: ${{ matrix.config.container }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ Debug, Release ]
+        config:
+          # ── Linux (GCC, libstdc++) ───────────────────────────────────────
+          - name: Linux GCC
+            os: ubuntu-24.04
+            container: "gcc:16.2"
+            cc: gcc
+            cxx: g++
+
+          # ── Linux (Clang, libc++) ─────────────────────────────────────────
+          # CMake's `import std` supports Clang only together with libc++.
+          - name: Linux Clang
+            os: ubuntu-24.04
+            cc: clang-23
+            cxx: clang++-23
+            cxxflags: "-stdlib=libc++"
+            ldflags: "-stdlib=libc++"
+
+          # ── Windows (MSVC cl) ─────────────────────────────────────────────
+          - name: Windows MSVC
+            os: windows-latest
+            cc: cl
+            cxx: cl
+
+          # ── Windows (MSVC cl, shared library: exercises FLIGHT_API dllexport) ──
+          - name: Windows MSVC
+            os: windows-latest
+            cc: cl
+            cxx: cl
+            shared: true
+
+          # ── Windows (clang-cl) ────────────────────────────────────────────
+          - name: Windows clang-cl
+            os: windows-latest
+            cc: clang-cl
+            cxx: clang-cl
+
+          # ── macOS (Homebrew LLVM, libc++; Apple Clang can't `import std`) ──
+          - name: macOS LLVM
+            os: macos-latest
+            cc: brew-clang
+            cxx: brew-clang++
+
+    env:
+      CMAKE_GENERATOR: Ninja
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── CMake 4.4+ and Ninja ──────────────────────────────────────────────
+      - name: Setup cmake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: latest
+          ninjaVersion: latest
+
+      # ── Linux Clang: LLVM 23 with libc++ from apt.llvm.org ────────────────
+      - name: Install LLVM (Linux)
+        if: matrix.config.name == 'Linux Clang'
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 23
+          sudo apt-get install -y --no-install-recommends libc++-23-dev libc++abi-23-dev
+
+      # ── Windows: MSVC environment (cl, link, STL modules) ─────────────────
+      - name: Setup MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      # Same LLVM pin as FeatherEngine's CI; older clang-cl releases crash on heavy module code.
+      - name: Install LLVM (Windows)
+        if: matrix.config.cc == 'clang-cl'
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $version = "23.1.4"
+          $dest = "C:\Program Files\LLVM"
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz" -OutFile llvm.tar.xz
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          C:\Windows\System32\tar.exe -xf llvm.tar.xz -C $dest --strip-components=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item llvm.tar.xz
+          echo "$dest\bin" >> $env:GITHUB_PATH
+
+      # ── macOS: Homebrew LLVM, linked against its own libc++ ───────────────
+      - name: Install LLVM (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm
+          LLVM="$(brew --prefix llvm)"
+          echo "CC=$LLVM/bin/clang" >> "$GITHUB_ENV"
+          echo "CXX=$LLVM/bin/clang++" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -lunwind -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
+          # CMake asks clang -print-file-name for it, which misses Homebrew's lib/c++ layout.
+          MODULES_JSON="$(find "$LLVM/" -name 'libc++.modules.json' | head -n 1)"
+          test -n "$MODULES_JSON"
+          echo "FLIGHT_CMAKE_EXTRA=-DCMAKE_CXX_STDLIB_MODULES_JSON=$MODULES_JSON" >> "$GITHUB_ENV"
+
+      - name: Select compilers
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          echo "CC=${{ matrix.config.cc }}" >> "$GITHUB_ENV"
+          echo "CXX=${{ matrix.config.cxx }}" >> "$GITHUB_ENV"
+          # Through the environment, not -DCMAKE_CXX_FLAGS: CMake then keeps its defaults (/EHsc on MSVC).
+          echo "CXXFLAGS=${{ matrix.config.cxxflags }}" >> "$GITHUB_ENV"
+          echo "LDFLAGS=${{ matrix.config.ldflags }}" >> "$GITHUB_ENV"
+
+      # ── Configure / build / test ──────────────────────────────────────────
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=${{ matrix.mode }}
+          -DBUILD_SHARED_LIBS=${{ matrix.config.shared && 'ON' || 'OFF' }}
+          $FLIGHT_CMAKE_EXTRA
+
+      # -k 0: keep going so one run reports every failing file, not just the first.
+      - name: Build
+        run: cmake --build build -- -k 0
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

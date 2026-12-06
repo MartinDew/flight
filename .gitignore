@@ -116,3 +116,9 @@ Desktop.ini
 *.bak
 .env
 .env.*
+
+# --- Python ---
+__pycache__/
+
+# --- Test runner output ---
+/tools/tests/results/
