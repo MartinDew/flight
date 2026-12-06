@@ -2,10 +2,10 @@ import std;
 import std.compat;
 import flight;
 
-static std::atomic_bool flag {false};
+static std::atomic_bool flag { false };
 
 flight::Task<void> async_test() {
-	size_t test  {0};
+	size_t test { 0 };
 	while (!flag.load(std::memory_order_acquire)) {
 		std::cout << "Number of iterations while waiting on main thread: " << test++ << std::endl;
 	}

@@ -18,8 +18,6 @@ class JobGraph;
 
 namespace detail {
 
-// wait_for_task ---------------------------------------------------------------------------------------------------------
-
 // The waiter returns only at state 2, after the signaller's last access, so the atomic can live on its stack.
 class SyncState {
 	std::atomic<uint32_t> _state { 0 };
