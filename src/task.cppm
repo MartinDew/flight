@@ -40,6 +40,7 @@ public:
 	}
 
 	void set_exception(std::exception_ptr exception) noexcept { _exception = std::move(exception); }
+	bool has_exception() const noexcept { return static_cast<bool>(_exception); }
 
 	T& get() & {
 		if (_exception)
@@ -59,6 +60,7 @@ class Result<T&> {
 public:
 	void set_value(T& value) noexcept { _value = std::addressof(value); }
 	void set_exception(std::exception_ptr exception) noexcept { _exception = std::move(exception); }
+	bool has_exception() const noexcept { return static_cast<bool>(_exception); }
 
 	T& get() {
 		if (_exception)
@@ -77,6 +79,7 @@ class Result<void> {
 public:
 	inline void set_value() noexcept {}
 	inline void set_exception(std::exception_ptr exception) noexcept { _exception = std::move(exception); }
+	inline bool has_exception() const noexcept { return static_cast<bool>(_exception); }
 
 	inline void get() {
 		if (_exception)

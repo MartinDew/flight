@@ -5,6 +5,7 @@ import flight;
 
 namespace {
 
+using flight::Job;
 using flight::JobGraph;
 using flight::Scheduler;
 using flight::Task;
@@ -69,10 +70,10 @@ Task<bool> rendezvous(std::atomic<int>& arrived, int expected) {
 }
 
 Task<std::vector<int>> squares_via_schedule(Scheduler& scheduler, int count) {
-	std::vector<Task<int>> tasks;
+	std::vector<Job<int>> jobs;
 	for (int i = 0; i < count; ++i)
-		tasks.push_back(scheduler.schedule(square(i)));
-	co_return co_await flight::when_all(std::move(tasks));
+		jobs.push_back(scheduler.schedule(square(i)));
+	co_return co_await flight::when_all(std::move(jobs));
 }
 
 Task<std::vector<int>> squares_via_when_all(Scheduler& scheduler, int count) {
@@ -83,10 +84,14 @@ Task<std::vector<int>> squares_via_when_all(Scheduler& scheduler, int count) {
 }
 
 Task<void> fan_out_via_schedule(Scheduler& scheduler, std::atomic<int>& counter, int count) {
-	std::vector<Task<void>> tasks;
+	std::vector<Job<void>> jobs;
 	for (int i = 0; i < count; ++i)
-		tasks.push_back(scheduler.schedule(bump(counter)));
-	co_await flight::when_all(std::move(tasks));
+		jobs.push_back(scheduler.schedule(bump(counter)));
+	co_await flight::when_all(std::move(jobs));
+}
+
+Task<void> bump_via_schedule(Scheduler& scheduler, std::atomic<int>& counter) {
+	co_await scheduler.schedule(bump(counter));
 }
 
 Task<void> fan_out_via_when_all(Scheduler& scheduler, std::atomic<int>& counter, int count) {
@@ -216,7 +221,7 @@ TEST(Scheduler, DestroyWhileBusyDrainsTheQueue) {
 	{
 		Scheduler busy { small_pool() };
 		for (int i = 0; i < 1'000; ++i)
-			busy.spawn(busy.schedule(bump(counter)));
+			busy.spawn(bump_via_schedule(busy, counter));
 	}
 	EXPECT_EQ(counter.load(), 1'000);
 }
@@ -444,6 +449,152 @@ TEST(TaskTypes, TaskFromMovesCallableAndArguments) {
 	auto bound =
 			flight::task_from([](std::unique_ptr<int> p, int add) { return *p + add; }, std::make_unique<int>(1), 2);
 	EXPECT_EQ(flight::wait_for_task(std::move(bound)), 3);
+}
+
+// Job: schedule(), Scheduler::when_all() and JobGraph::run() start now ------------------------------------------
+
+Task<void> set_flag(std::atomic<bool>& flag) {
+	flag.store(true);
+	co_return;
+}
+
+Task<int> after_gate(std::atomic<bool>& gate, int value) {
+	while (!gate.load())
+		std::this_thread::yield();
+	co_return value;
+}
+
+Task<int> await_job(Job<int> job) {
+	co_return co_await std::move(job);
+}
+
+Task<int> sum_jobs(std::vector<Job<int>> jobs) {
+	const std::vector<int> values = co_await flight::when_all(std::move(jobs));
+	co_return std::accumulate(values.begin(), values.end(), 0);
+}
+
+// Spins until flag is set, so a lazy start shows up as a timeout instead of a hang.
+bool becomes_true(const std::atomic<bool>& flag) {
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (!flag.load())
+		if (std::chrono::steady_clock::now() > deadline)
+			return false;
+	return true;
+}
+
+TEST(Job, ScheduleStartsWithoutAwait) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<bool> flag { false };
+	Job<void> job = scheduler.schedule(set_flag(flag));
+	EXPECT_TRUE(becomes_true(flag));
+	flight::wait_for_task(std::move(job));
+}
+
+TEST(Job, SchedulerWhenAllStartsWithoutAwait) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<bool> first { false }, second { false };
+	auto job = scheduler.when_all(set_flag(first), set_flag(second));
+	EXPECT_TRUE(becomes_true(first));
+	EXPECT_TRUE(becomes_true(second));
+	flight::wait_for_task(std::move(job));
+}
+
+TEST(Job, JobGraphRunStartsWithoutAwait) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<bool> flag { false };
+	JobGraph graph;
+	auto root = graph.add([] {});
+	auto leaf = graph.add([&] { flag.store(true); });
+	root.precede(leaf);
+	Job<void> job = graph.run(scheduler);
+	EXPECT_TRUE(becomes_true(flag));
+	flight::wait_for_task(std::move(job));
+}
+
+TEST(Job, PollFromAPlainThread) {
+	Scheduler scheduler { small_pool() };
+	Job<int> job = scheduler.schedule(square(6));
+	while (!job.done())
+		std::this_thread::yield();
+	EXPECT_EQ(job.result(), 36);
+}
+
+TEST(Job, PolledResultRethrows) {
+	Scheduler scheduler { small_pool() };
+	Job<int> job = scheduler.schedule(throws());
+	while (!job.done())
+		std::this_thread::yield();
+	EXPECT_THROW(job.result(), std::runtime_error);
+}
+
+TEST(Job, AwaitBeforeDone) {
+	Scheduler scheduler { small_pool() };
+	std::atomic<bool> gate { false };
+	Job<int> awaiter = scheduler.schedule(await_job(scheduler.schedule(after_gate(gate, 5))));
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	EXPECT_FALSE(awaiter.done());
+	gate.store(true);
+	EXPECT_EQ(flight::wait_for_task(std::move(awaiter)), 5);
+}
+
+TEST(Job, AwaitAfterDone) {
+	Scheduler scheduler { small_pool() };
+	Job<int> job = scheduler.schedule(answer());
+	while (!job.done())
+		std::this_thread::yield();
+	EXPECT_EQ(flight::wait_for_task(await_job(std::move(job))), 42);
+}
+
+TEST(Job, ResultTypes) {
+	Scheduler scheduler { small_pool() };
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule(make_no_default())).value, 3);
+	EXPECT_EQ(*flight::wait_for_task(scheduler.schedule(make_unique_int())), 9);
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule(make_throwing_move())).value, 4);
+	int target = 1;
+	flight::wait_for_task(scheduler.schedule(pick(target))) = 2;
+	EXPECT_EQ(target, 2);
+}
+
+TEST(Job, WhenAllOverRunningJobs) {
+	Scheduler scheduler { small_pool() };
+	std::vector<Job<int>> jobs;
+	for (int i = 1; i <= 100; ++i)
+		jobs.push_back(scheduler.schedule(square(i)));
+	EXPECT_EQ(flight::wait_for_task(sum_jobs(std::move(jobs))), 338'350);
+}
+
+TEST(Job, DroppedJobKeepsRunning) {
+	std::atomic<int> counter { 0 };
+	{
+		Scheduler scheduler { small_pool() };
+		for (int i = 0; i < 1'000; ++i)
+			(void)scheduler.schedule(bump(counter));
+	}
+	EXPECT_EQ(counter.load(), 1'000);
+}
+
+TEST(JobDeathTest, DroppedJobExceptionTerminates) {
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+	EXPECT_DEATH(
+			{
+				Scheduler scheduler { small_pool() };
+				(void)scheduler.schedule(throws());
+			},
+			"never read"
+	);
+}
+
+TEST(JobDeathTest, UnreadExceptionTerminates) {
+	GTEST_FLAG_SET(death_test_style, "threadsafe");
+	EXPECT_DEATH(
+			{
+				Scheduler scheduler { small_pool() };
+				Job<int> job = scheduler.schedule(throws());
+				while (!job.done())
+					std::this_thread::yield();
+			},
+			"never read"
+	);
 }
 
 } //namespace

@@ -33,6 +33,7 @@ target_sources(flight
         FILES
         src/flight.cppm
         src/assert.cppm
+        src/job.cppm
         src/scheduler.cppm
         src/sync.cppm
         src/task.cppm

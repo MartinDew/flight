@@ -8,6 +8,7 @@ export module flight:scheduler;
 
 import std;
 import :task;
+import :job;
 import :when_all;
 
 export namespace flight {
@@ -24,15 +25,6 @@ public:
 	};
 
 private:
-	struct ScheduleAwaiter {
-		Scheduler& scheduler;
-
-		inline bool await_ready() const noexcept { return false; }
-		// A full queue on a worker returns false, so the coroutine keeps running inline instead of blocking.
-		inline bool await_suspend(std::coroutine_handle<> caller) { return scheduler.enqueue_job(caller); }
-		inline void await_resume() const noexcept {}
-	};
-
 	// atomic_queue's internal-linkage helpers can't be exposed from a module interface, so its state lives in the .cpp.
 	struct State;
 	std::unique_ptr<State> _state;
@@ -56,23 +48,25 @@ public:
 	// resume job itself. Other threads wait for space instead.
 	bool enqueue_job(std::coroutine_handle<> job);
 
-	// Runs task on a worker. The awaiter gets its result (or exception) and continues on that worker.
+	// Queues task on a worker now and returns its Job. A coroutine awaiting the Job continues on that worker.
+	// On a worker whose queue is full, the task runs inline before schedule() returns.
 	template <class T>
-	Task<T> schedule(Task<T> task) {
-		co_await ScheduleAwaiter { *this };
-		co_return co_await std::move(task);
+	Job<T> schedule(Task<T> task) {
+		return detail::start_job(std::move(task), [this](std::coroutine_handle<> job) { _dispatch(job); });
 	}
 
-	// Queues every task on a worker and completes when all have; same as when_all over schedule(task) for each.
-	// Results keep task order; void becomes std::monostate. The awaiter resumes on the thread that finishes last.
+	// Queues every task on a worker now; the Job completes when all have. Results keep task order, void becomes
+	// std::monostate. A coroutine awaiting it resumes on the thread that finishes last.
 	template <class... Ts>
-	Task<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {
-		return detail::when_all_tuple([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks)...);
+	Job<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {
+		auto all = detail::when_all_tuple([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks)...);
+		return detail::start_job(std::move(all), detail::ResumeInline {});
 	}
 
 	template <class T>
 	auto when_all(std::vector<Task<T>> tasks) {
-		return detail::when_all_vector<T>([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks));
+		auto all = detail::when_all_vector([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks));
+		return detail::start_job(std::move(all), detail::ResumeInline {});
 	}
 
 	// Runs task on a worker and frees it when done. An exception escaping task calls std::terminate.

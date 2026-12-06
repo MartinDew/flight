@@ -9,6 +9,7 @@ export module flight:sync;
 import std;
 import :assert;
 import :task;
+import :job;
 import :scheduler;
 import :when_all;
 
@@ -188,16 +189,31 @@ T wait_for_task(Task<T> task) {
 	return result.take();
 }
 
-// Starts each task on the awaiting thread and completes when all have. Wrap tasks in scheduler.schedule(task) or use
-// Scheduler::when_all to run them in parallel. Results keep task order; void becomes std::monostate.
-template <class... Ts>
-Task<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Task<Ts>... tasks) {
+// Blocks the calling thread until job is done and returns its result. Never call it from a worker thread.
+template <class T>
+T wait_for_task(Job<T> job) {
+	fassert(Scheduler::current() == nullptr, "wait_for_task would block a worker thread; co_await the job instead");
+	fassert(job.valid(), "wait_for_task on an empty Job");
+	std::atomic<uintptr_t>& state = detail::JobAccess::promise(job).state;
+	for (uintptr_t seen = state.load(std::memory_order_acquire); seen != detail::JOB_DONE;
+		 seen = state.load(std::memory_order_acquire))
+	{
+		fassert(seen == detail::JOB_RUNNING, "wait_for_task on a Job a coroutine is already awaiting");
+		state.wait(seen, std::memory_order_acquire);
+	}
+	return job.result();
+}
+
+// Awaits each argument in turn on the awaiting thread and completes when all have. Plain tasks therefore run one
+// after another; Jobs from scheduler.schedule() are already running in parallel. void becomes std::monostate.
+template <Awaitable... As>
+Task<std::tuple<detail::when_all_value_t<await_result_t<As>>...>> when_all(As... tasks) {
 	return detail::when_all_tuple(detail::ResumeInline {}, std::move(tasks)...);
 }
 
-template <class T>
-auto when_all(std::vector<Task<T>> tasks) {
-	return detail::when_all_vector<T>(detail::ResumeInline {}, std::move(tasks));
+template <Awaitable A>
+auto when_all(std::vector<A> tasks) {
+	return detail::when_all_vector(detail::ResumeInline {}, std::move(tasks));
 }
 
 class JobNodeBase {
@@ -216,7 +232,7 @@ class JobNode : public JobNodeBase {
 public:
 	using JobNodeBase::JobNodeBase;
 
-	// Valid once the graph's run() has completed. Rethrows what the node threw.
+	// Valid once the Job from the graph's run() is done. Rethrows what the node threw.
 	decltype(auto) result() const { return static_cast<detail::NodeImpl<R>*>(_node)->result.get(); }
 };
 
@@ -264,6 +280,8 @@ class JobGraph {
 		fassert(visited == _nodes.size(), "JobGraph has a dependency cycle");
 	}
 
+	FLIGHT_API Task<void> _run(Scheduler& scheduler);
+
 	inline bool _start(std::coroutine_handle<> caller) {
 		_awaiting = caller;
 		_remaining.store(_nodes.size() + 1, std::memory_order_relaxed);
@@ -296,6 +314,9 @@ public:
 	JobGraph() = default;
 	JobGraph(const JobGraph&) = delete;
 	JobGraph& operator=(const JobGraph&) = delete;
+	inline ~JobGraph() {
+		fassert(!_started || _remaining.load(std::memory_order_acquire) == 0, "JobGraph destroyed while running");
+	}
 
 	template <class F>
 		requires std::invocable<F&>
@@ -315,8 +336,9 @@ public:
 
 	inline std::size_t size() const noexcept { return _nodes.size(); }
 
-	// Completes when every node has run. Node exceptions are kept per node and rethrown by result().
-	FLIGHT_API Task<void> run(Scheduler& scheduler);
+	// Starts the root nodes now; the Job completes when every node has run. The graph must outlive it.
+	// Node exceptions are kept per node and rethrown by result().
+	inline Job<void> run(Scheduler& scheduler) { return detail::start_job(_run(scheduler), detail::ResumeInline {}); }
 };
 
 inline void JobNodeBase::precede(const JobNodeBase& next) const {
