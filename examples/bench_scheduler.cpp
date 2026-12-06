@@ -114,11 +114,11 @@ int main() {
 		std::atomic<int> done { 0 };
 		const auto start = Clock::now();
 		for (int i = 0; i < jobs; ++i)
-			scheduler.spawn(empty_job(done));
+			(void)scheduler.schedule(empty_job(done));
 		while (done.load(std::memory_order_relaxed) != jobs) {
 		}
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-		std::println("  spawn 1M empty jobs      {:8.1f} Mjobs/s", jobs / seconds / 1e6);
+		std::println("  1M fire-and-forget jobs  {:8.1f} Mjobs/s", jobs / seconds / 1e6);
 	}
 	{
 		constexpr int depth = 18;

@@ -137,16 +137,6 @@ struct NodeTask {
 	std::coroutine_handle<promise_type> handle;
 };
 
-template <class T>
-struct UnwrapTask {
-	using type = T;
-};
-
-template <class T>
-struct UnwrapTask<Task<T>> {
-	using type = T;
-};
-
 template <class F>
 using node_result_t = typename UnwrapTask<std::invoke_result_t<F&>>::type;
 

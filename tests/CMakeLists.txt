@@ -9,7 +9,7 @@ gtest_discover_tests(flight_scheduler_tests DISCOVERY_MODE PRE_TEST PROPERTIES T
 
 # Compile-fail checks: each target is excluded from the normal build, and the test passes only if building it fails.
 # The control target must build, so a broken setup can't make every case pass vacuously.
-foreach (case CONTROL RVALUE_REFERENCE NON_MOVABLE SPAWN_WITH_RESULT)
+foreach (case CONTROL RVALUE_REFERENCE NON_MOVABLE SCHEDULE_NOT_CALLABLE)
     string(TOLOWER ${case} name)
     set(target flight_compile_fail_${name})
     add_executable(${target} EXCLUDE_FROM_ALL compile_fail.cpp)

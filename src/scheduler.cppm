@@ -29,9 +29,6 @@ private:
 	struct State;
 	std::unique_ptr<State> _state;
 
-	struct Detached;
-	static Detached _spawn_body(Scheduler& scheduler, Task<void> task);
-
 	inline void _dispatch(std::coroutine_handle<> job) {
 		if (!enqueue_job(job))
 			job.resume();
@@ -48,11 +45,19 @@ public:
 	// resume job itself. Other threads wait for space instead.
 	bool enqueue_job(std::coroutine_handle<> job);
 
-	// Queues task on a worker now and returns its Job. A coroutine awaiting the Job continues on that worker.
-	// On a worker whose queue is full, the task runs inline before schedule() returns.
+	// Queues task on a worker now and returns its Job; a coroutine awaiting it continues on that worker. A full queue
+	// on a worker runs the task inline first. Drop the Job, e.g. (void)schedule(task), for fire-and-forget.
 	template <class T>
 	Job<T> schedule(Task<T> task) {
 		return detail::start_job(std::move(task), [this](std::coroutine_handle<> job) { _dispatch(job); });
+	}
+
+	// schedule(task_from(f, args...)): runs a plain callable, or one returning a Task, on a worker. Arguments are
+	// moved into the job; pass std::ref for references, which must then outlive it.
+	template <class F, class... Args>
+		requires std::invocable<F, Args...>
+	auto schedule(F f, Args... args) {
+		return schedule(task_from(std::move(f), std::move(args)...));
 	}
 
 	// Queues every task on a worker now; the Job completes when all have. Results keep task order, void becomes
@@ -68,9 +73,6 @@ public:
 		auto all = detail::when_all_vector([this](std::coroutine_handle<> job) { _dispatch(job); }, std::move(tasks));
 		return detail::start_job(std::move(all), detail::ResumeInline {});
 	}
-
-	// Runs task on a worker and frees it when done. An exception escaping task calls std::terminate.
-	void spawn(Task<void> task);
 
 	// Number of workers in the pool, not counting ones already asked to exit.
 	uint32_t worker_count() const noexcept;

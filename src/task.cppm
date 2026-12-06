@@ -232,11 +232,31 @@ using await_result_t =
 		decltype(std::declval<std::remove_reference_t<decltype(detail::get_awaiter(std::declval<A>()))>&>()
 						 .await_resume());
 
+namespace detail {
+
+template <class T>
+struct UnwrapTask {
+	using type = T;
+	static constexpr bool is_task = false;
+};
+
+template <class T>
+struct UnwrapTask<Task<T>> {
+	using type = T;
+	static constexpr bool is_task = true;
+};
+
+} //namespace detail
+
 // Moves f and its arguments into the frame, so nothing dangles the way lambda captures can.
+// A callable that returns a Task is awaited, so task_from never yields a Task<Task<T>>.
 template <class F, class... Args>
 	requires std::invocable<F, Args...>
-Task<std::invoke_result_t<F, Args...>> task_from(F f, Args... args) {
-	co_return std::invoke(std::move(f), std::move(args)...);
+Task<typename detail::UnwrapTask<std::invoke_result_t<F, Args...>>::type> task_from(F f, Args... args) {
+	if constexpr (detail::UnwrapTask<std::invoke_result_t<F, Args...>>::is_task)
+		co_return co_await std::invoke(std::move(f), std::move(args)...);
+	else
+		co_return std::invoke(std::move(f), std::move(args)...);
 }
 
 } //namespace flight

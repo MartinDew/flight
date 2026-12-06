@@ -33,7 +33,6 @@ struct Scheduler::State {
 	std::atomic<bool> stopping { false };
 	alignas(atomic_queue::CACHE_LINE_SIZE) std::atomic<uint32_t> space { 0 };
 	std::atomic<uint32_t> full_waiters { 0 };
-	std::atomic<int64_t> live_detached { 0 };
 
 	struct Worker {
 		std::jthread thread;
@@ -158,28 +157,6 @@ struct Scheduler::State {
 	}
 };
 
-// Starts suspended so the ramp returns before any worker can run (and free) the frame.
-struct Scheduler::Detached {
-	struct promise_type {
-		Detached get_return_object() noexcept {
-			return Detached { std::coroutine_handle<promise_type>::from_promise(*this) };
-		}
-		std::suspend_always initial_suspend() const noexcept { return {}; }
-		std::suspend_never final_suspend() const noexcept { return {}; }
-		void return_void() const noexcept {}
-		void unhandled_exception() const noexcept { std::terminate(); }
-	};
-
-	std::coroutine_handle<promise_type> handle;
-};
-
-Scheduler::Detached Scheduler::_spawn_body(Scheduler& scheduler, Task<void> task) {
-	co_await std::move(task);
-#ifndef NDEBUG
-	scheduler._state->live_detached.fetch_sub(1, std::memory_order_relaxed);
-#endif
-}
-
 Scheduler::Scheduler() : Scheduler(Config {}) {
 }
 
@@ -203,9 +180,6 @@ Scheduler::~Scheduler() {
 		std::scoped_lock lock { _state->pool_mutex };
 		_state->workers.clear();
 	}
-#ifndef NDEBUG
-	fassert(_state->live_detached.load() == 0, "Scheduler destroyed while spawned tasks were still suspended");
-#endif
 }
 
 Scheduler* Scheduler::current() noexcept {
@@ -259,14 +233,6 @@ bool Scheduler::enqueue_job(std::coroutine_handle<> job) {
 	}
 	_state->wake_one();
 	return true;
-}
-
-void Scheduler::spawn(Task<void> task) {
-	fassert(task.valid(), "spawn: empty Task");
-#ifndef NDEBUG
-	_state->live_detached.fetch_add(1, std::memory_order_relaxed);
-#endif
-	_dispatch(_spawn_body(*this, std::move(task)).handle);
 }
 
 } //namespace flight

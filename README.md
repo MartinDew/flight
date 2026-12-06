@@ -98,13 +98,14 @@ Tasks never refer to a scheduler; the code that starts a task decides where it r
 
 - `scheduler.schedule(task)` queues `task` on a worker right away and returns a `Job<T>`. `co_await` the job for its result (or exception); the awaiting coroutine continues on the worker that finished it, or inline if it was already done. If a worker finds the queue full, the task runs inline there before `schedule` returns.
 - `scheduler.when_all(...)` queues several tasks on workers right away and returns one `Job` for all of them; see [Waiting and combining](#waiting-and-combining).
-- `scheduler.spawn(task)` runs a `Task<void>` fire-and-forget on a worker. An exception escaping it calls `std::terminate`.
+- `scheduler.schedule(f, args...)` does the same for a plain callable: it's `schedule(task_from(f, args...))`. A callable that returns a `Task` is awaited, so the result is `Job<T>`, not `Job<Task<T>>`.
+- For fire-and-forget, drop the job: `(void)scheduler.schedule(task)`. The work still runs; an exception nobody reads calls `std::terminate`.
 - `Scheduler::current()` returns the owning scheduler on a worker thread, or `nullptr` elsewhere.
 
 ### Tasks
 
 - `Task<T>` is lazy and owns its coroutine frame. `T` may be `void`, an lvalue reference, or a movable type. `Task<T&&>` is rejected at compile time.
-- `flight::task_from(f, args...)` wraps a callable into a `Task`, moving the arguments into the frame so nothing dangles the way lambda captures can.
+- `flight::task_from(f, args...)` wraps a callable into a `Task`, moving the arguments into the frame so nothing dangles the way lambda captures can. Pass `std::ref(x)` to share an object instead; it must then outlive the task.
 - Exceptions thrown in a task are rethrown when it is awaited.
 
 ### Jobs

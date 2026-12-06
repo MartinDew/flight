@@ -160,7 +160,7 @@ TEST(Scheduler, ReserveAndDropThreads) {
 	EXPECT_EQ(scheduler.worker_count(), 3u);
 	std::atomic<int> counter { 0 };
 	for (int i = 0; i < 1000; ++i)
-		scheduler.spawn(bump(counter));
+		(void)scheduler.schedule(bump(counter));
 	for (int i = 0; i < 50; ++i) {
 		scheduler.reserve_thread();
 		scheduler.drop_thread();
@@ -170,11 +170,11 @@ TEST(Scheduler, ReserveAndDropThreads) {
 TEST(Scheduler, ReservedThreadFinishesItsJob) {
 	Scheduler scheduler { Scheduler::Config { .worker_count = 2, .reserved_threads = 0 } };
 	std::atomic<bool> started { false }, finished { false };
-	scheduler.spawn(flight::task_from([&] {
+	(void)scheduler.schedule([&] {
 		started = true;
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		finished = true;
-	}));
+	});
 	while (!started)
 		std::this_thread::yield();
 	EXPECT_TRUE(scheduler.reserve_thread());
@@ -183,13 +183,13 @@ TEST(Scheduler, ReservedThreadFinishesItsJob) {
 		std::this_thread::yield();
 }
 
-TEST(Scheduler, MillionSpawnsAllRun) {
+TEST(Scheduler, MillionDroppedJobsAllRun) {
 	constexpr int count = 1'000'000;
 	std::atomic<int> counter { 0 };
 	{
 		Scheduler scheduler { small_pool() };
 		for (int i = 0; i < count; ++i)
-			scheduler.spawn(bump(counter));
+			(void)scheduler.schedule(bump(counter));
 	}
 	EXPECT_EQ(counter.load(), count);
 }
@@ -206,7 +206,7 @@ TEST(Scheduler, FullQueueMakesExternalProducersWait) {
 	{
 		Scheduler scheduler { Scheduler::Config { .worker_count = 1, .queue_capacity = 2 } };
 		for (int i = 0; i < 10'000; ++i)
-			scheduler.spawn(bump(counter));
+			(void)scheduler.schedule(bump(counter));
 	}
 	EXPECT_EQ(counter.load(), 10'000);
 }
@@ -221,7 +221,7 @@ TEST(Scheduler, DestroyWhileBusyDrainsTheQueue) {
 	{
 		Scheduler busy { small_pool() };
 		for (int i = 0; i < 1'000; ++i)
-			busy.spawn(bump_via_schedule(busy, counter));
+			(void)busy.schedule(bump_via_schedule(busy, counter));
 	}
 	EXPECT_EQ(counter.load(), 1'000);
 }
@@ -571,6 +571,34 @@ TEST(Job, DroppedJobKeepsRunning) {
 			(void)scheduler.schedule(bump(counter));
 	}
 	EXPECT_EQ(counter.load(), 1'000);
+}
+
+Task<int> doubled(int value) {
+	co_return value * 2;
+}
+
+static_assert(std::is_same_v<decltype(flight::task_from([] { return doubled(1); })), Task<int>>);
+
+TEST(Job, ScheduleCallables) {
+	Scheduler scheduler { small_pool() };
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule([] { return 6 * 7; })), 42);
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule([](int a, int b) { return a + b; }, 2, 3)), 5);
+	EXPECT_EQ(flight::wait_for_task(scheduler.schedule(square, 4)), 16);
+
+	std::atomic<int> counter { 0 };
+	flight::wait_for_task(scheduler.schedule([](std::atomic<int>& c) { c.fetch_add(1); }, std::ref(counter)));
+	EXPECT_EQ(counter.load(), 1);
+
+	auto owned = scheduler.schedule([](std::unique_ptr<int> p) { return *p; }, std::make_unique<int>(7));
+	EXPECT_EQ(flight::wait_for_task(std::move(owned)), 7);
+}
+
+TEST(Job, ScheduleCallableReturningATaskAwaitsIt) {
+	Scheduler scheduler { small_pool() };
+	Job<int> job = scheduler.schedule([](int value) { return doubled(value); }, 21);
+	EXPECT_EQ(flight::wait_for_task(std::move(job)), 42);
+	Job<Scheduler*> where = scheduler.schedule([]() -> Task<Scheduler*> { co_return Scheduler::current(); });
+	EXPECT_EQ(flight::wait_for_task(std::move(where)), &scheduler);
 }
 
 TEST(JobDeathTest, DroppedJobExceptionTerminates) {
