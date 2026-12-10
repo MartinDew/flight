@@ -1,6 +1,6 @@
 {
   "name": "flight",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "C++23 coroutine job scheduler distributed as the `flight` module.",
   "homepage": "https://github.com/MartinDew/flight",
   "license": "MIT",
