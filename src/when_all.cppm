@@ -67,9 +67,9 @@ struct WhenAllChild {
 	}
 };
 
-template <class T>
-WhenAllChild<T> make_when_all_child(Task<T> task) {
-	co_return co_await std::move(task);
+template <Awaitable A>
+WhenAllChild<await_result_t<A>> make_when_all_child(A awaitable) {
+	co_return co_await std::move(awaitable);
 }
 
 template <class Start>
@@ -97,11 +97,11 @@ using when_all_value_t = std::conditional_t<
 		std::monostate,
 		std::conditional_t<std::is_lvalue_reference_v<T>, std::reference_wrapper<std::remove_reference_t<T>>, T>>;
 
-template <class T>
-std::vector<WhenAllChild<T>> make_when_all_children(std::vector<Task<T>>& tasks) {
-	std::vector<WhenAllChild<T>> children;
+template <class A>
+std::vector<WhenAllChild<await_result_t<A>>> make_when_all_children(std::vector<A>& tasks) {
+	std::vector<WhenAllChild<await_result_t<A>>> children;
 	children.reserve(tasks.size());
-	for (Task<T>& task : tasks)
+	for (A& task : tasks)
 		children.push_back(make_when_all_child(std::move(task)));
 	return children;
 }
@@ -111,20 +111,21 @@ struct ResumeInline {
 	inline void operator()(std::coroutine_handle<> child) const { child.resume(); }
 };
 
-template <class Launch, class... Ts>
-Task<std::tuple<when_all_value_t<Ts>...>> when_all_tuple(Launch launch, Task<Ts>... tasks) {
-	WhenAllLatch latch { sizeof...(Ts) };
-	std::tuple<WhenAllChild<Ts>...> children { make_when_all_child(std::move(tasks))... };
+template <class Launch, Awaitable... As>
+Task<std::tuple<when_all_value_t<await_result_t<As>>...>> when_all_tuple(Launch launch, As... tasks) {
+	WhenAllLatch latch { sizeof...(As) };
+	std::tuple<WhenAllChild<await_result_t<As>>...> children { make_when_all_child(std::move(tasks))... };
 	co_await make_when_all_awaiter(latch, [&] {
 		std::apply([&](auto&... child) { (launch(child.bind(latch)), ...); }, children);
 	});
 	co_return std::apply(
-			[](auto&... child) { return std::tuple<when_all_value_t<Ts>...> { child.take()... }; }, children
+			[](auto&... child) { return std::tuple<when_all_value_t<await_result_t<As>>...> { child.take()... }; },
+			children
 	);
 }
 
-template <class Launch>
-Task<void> when_all_void(Launch launch, std::vector<Task<void>> tasks) {
+template <class Launch, class A>
+Task<void> when_all_void(Launch launch, std::vector<A> tasks) {
 	WhenAllLatch latch { tasks.size() };
 	std::vector<WhenAllChild<void>> children = make_when_all_children(tasks);
 	co_await make_when_all_awaiter(latch, [&] {
@@ -135,8 +136,8 @@ Task<void> when_all_void(Launch launch, std::vector<Task<void>> tasks) {
 		child.take();
 }
 
-template <class T, class Launch>
-Task<std::vector<when_all_value_t<T>>> when_all_values(Launch launch, std::vector<Task<T>> tasks) {
+template <class T, class Launch, class A>
+Task<std::vector<when_all_value_t<T>>> when_all_values(Launch launch, std::vector<A> tasks) {
 	WhenAllLatch latch { tasks.size() };
 	std::vector<WhenAllChild<T>> children = make_when_all_children(tasks);
 	co_await make_when_all_awaiter(latch, [&] {
@@ -150,8 +151,9 @@ Task<std::vector<when_all_value_t<T>>> when_all_values(Launch launch, std::vecto
 	co_return results;
 }
 
-template <class T, class Launch>
-auto when_all_vector(Launch launch, std::vector<Task<T>> tasks) {
+template <class Launch, Awaitable A>
+auto when_all_vector(Launch launch, std::vector<A> tasks) {
+	using T = await_result_t<A>;
 	if constexpr (std::is_void_v<T>)
 		return when_all_void(std::move(launch), std::move(tasks));
 	else

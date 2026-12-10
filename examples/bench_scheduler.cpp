@@ -114,16 +114,16 @@ int main() {
 		std::atomic<int> done { 0 };
 		const auto start = Clock::now();
 		for (int i = 0; i < jobs; ++i)
-			scheduler.spawn(empty_job(done));
+			scheduler.fire_and_forget(empty_job(done));
 		while (done.load(std::memory_order_relaxed) != jobs) {
 		}
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
-		std::println("  spawn 1M empty jobs      {:8.1f} Mjobs/s", jobs / seconds / 1e6);
+		std::println("  1M fire-and-forget jobs  {:8.1f} Mjobs/s", jobs / seconds / 1e6);
 	}
 	{
 		constexpr int depth = 18;
 		const auto start = Clock::now();
-		const int leaves = flight::wait_for_task(scheduler.schedule(tree(scheduler, depth)));
+		const int leaves = scheduler.schedule(tree(scheduler, depth)).wait();
 		const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
 		const double tasks = 2.0 * leaves - 1;
 		std::println("  when_all tree depth {}   {:8.1f} Mtasks/s", depth, tasks / seconds / 1e6);

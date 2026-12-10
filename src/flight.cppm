@@ -2,6 +2,7 @@
 // aren't implicitly, so a Windows DLL build would need to export each one.
 export module flight;
 
+export import :job;
 export import :scheduler;
 export import :sync;
 export import :task;

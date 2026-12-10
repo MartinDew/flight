@@ -10,13 +10,9 @@ flight::Task<int&&> bad() {
 flight::Task<std::atomic<int>> bad() {
 	co_return 1;
 }
-#elif defined(FLIGHT_CF_SPAWN_WITH_RESULT)
-flight::Task<int> value() {
-	co_return 1;
-}
-
+#elif defined(FLIGHT_CF_SCHEDULE_NOT_CALLABLE)
 void bad(flight::Scheduler& scheduler) {
-	scheduler.spawn(value());
+	(void)scheduler.schedule(42);
 }
 #endif
 

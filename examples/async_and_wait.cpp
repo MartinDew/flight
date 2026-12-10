@@ -21,5 +21,5 @@ int main() {
 	std::this_thread::sleep_for(std::chrono::seconds(5));
 	std::cout << "setting flag to true\n";
 	flag.store(true, std::memory_order_release);
-	flight::wait_for_task(std::move(task));
+	task.wait();
 }
