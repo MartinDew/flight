@@ -14,7 +14,8 @@ import :when_all;
 
 export namespace flight {
 
-// Workers drain High before Normal before Low, so a steady stream of higher work can starve lower queues.
+// Workers drain High before Normal before Low, so a steady stream of higher work can starve lower queues
+// indefinitely; nothing ages or promotes waiting jobs.
 enum class Priority : uint8_t {
 	High,
 	Normal,
