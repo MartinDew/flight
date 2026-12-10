@@ -4,8 +4,9 @@ package("flight")
     set_description("C++23 coroutine job scheduler distributed as the `flight` module.")
     set_license("MIT")
 
-    set_urls("https://github.com/MartinDew/flight.git", {branch = "main"})
-    add_versions("main", "main")
+    add_urls("https://github.com/MartinDew/flight/archive/refs/tags/$(version).tar.gz",
+             "https://github.com/MartinDew/flight.git")
+    add_versions("v0.1.0", "3591d785abf498570cfd70d131fbfdc61302f21b2f9c222530114098dab4655c")
 
     add_configs("shared", {description = "Build shared library.", default = false, type = "boolean", readonly = true})
 
