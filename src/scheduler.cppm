@@ -15,7 +15,11 @@ import :when_all;
 export namespace flight {
 
 // Workers drain High before Normal before Low, so a steady stream of higher work can starve lower queues.
-enum class Priority : uint8_t { High, Normal, Low };
+enum class Priority : uint8_t {
+	High,
+	Normal,
+	Low
+};
 
 // Worker pool fed by one lock-free MPMC queue (atomic_queue) of coroutine frame addresses per Priority.
 class FLIGHT_API Scheduler {
@@ -54,7 +58,9 @@ public:
 	// resumed later continues wherever its awaited work completes.
 	template <class T>
 	Job<T> schedule(Priority priority, Task<T> task) {
-		return detail::start_job(std::move(task), [this, priority](std::coroutine_handle<> job) { _dispatch(job, priority); });
+		return detail::start_job(std::move(task), [this, priority](std::coroutine_handle<> job) {
+			_dispatch(job, priority);
+		});
 	}
 
 	template <class T>
@@ -106,7 +112,8 @@ public:
 	template <class... Ts>
 	Job<std::tuple<detail::when_all_value_t<Ts>...>> when_all(Priority priority, Task<Ts>... tasks) {
 		auto all = detail::when_all_tuple(
-				[this, priority](std::coroutine_handle<> job) { _dispatch(job, priority); }, std::move(tasks)...);
+				[this, priority](std::coroutine_handle<> job) { _dispatch(job, priority); }, std::move(tasks)...
+		);
 		return detail::start_job(std::move(all), detail::ResumeInline {});
 	}
 
@@ -118,7 +125,8 @@ public:
 	template <class T>
 	auto when_all(Priority priority, std::vector<Task<T>> tasks) {
 		auto all = detail::when_all_vector(
-				[this, priority](std::coroutine_handle<> job) { _dispatch(job, priority); }, std::move(tasks));
+				[this, priority](std::coroutine_handle<> job) { _dispatch(job, priority); }, std::move(tasks)
+		);
 		return detail::start_job(std::move(all), detail::ResumeInline {});
 	}
 
