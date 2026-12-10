@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO MartinDew/flight
     REF "v${VERSION}"
-    SHA512 0
+    SHA512 52a0a8ca54ca83dcdc509f4812280178ceef5934f28a328763d5f2ec5f352c5d46008972b43d39d570c56d580c93e1bb0901a1c01bd4aa05542eea14a99d8764
     HEAD_REF main
 )
 

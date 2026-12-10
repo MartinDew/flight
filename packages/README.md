@@ -14,4 +14,4 @@ In an `xmake.lua`: `add_repositories("flight-local <path-to>/packages/xrepo")` t
 ```
 vcpkg install flight --overlay-ports=<path-to>/packages/vcpkg/ports
 ```
-The port's `SHA512` is a placeholder until a `v0.1.0` tag exists; vcpkg prints the real hash on the first run.
+On a new release, bump `version` in `vcpkg.json`, then update `SHA512` in the port (vcpkg prints the expected hash on mismatch).
