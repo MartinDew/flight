@@ -9,6 +9,8 @@ FetchContent_Declare(
         FIND_PACKAGE_ARGS NAMES atomic_queue CONFIG
 )
 
+# A fetched copy needs install rules, or flight's exported target would reference an unexported dependency.
+set(ATOMIC_QUEUE_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(atomic_queue)
 
 # Upstream's alias is max0x7ba::atomic_queue; a found package may only export atomic_queue.
