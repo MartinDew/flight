@@ -13,9 +13,13 @@ FetchContent_Declare(
 set(ATOMIC_QUEUE_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(atomic_queue)
 
-# Upstream's alias is max0x7ba::atomic_queue; a found package may only export atomic_queue.
-if (NOT TARGET max0x7ba::atomic_queue AND TARGET atomic_queue)
-    add_library(max0x7ba::atomic_queue ALIAS atomic_queue)
+# Upstream's alias is max0x7ba::atomic_queue; an installed package exports atomic_queue::atomic_queue instead.
+if (NOT TARGET max0x7ba::atomic_queue)
+    if (TARGET atomic_queue::atomic_queue)
+        add_library(max0x7ba::atomic_queue ALIAS atomic_queue::atomic_queue)
+    elseif (TARGET atomic_queue)
+        add_library(max0x7ba::atomic_queue ALIAS atomic_queue)
+    endif ()
 endif ()
 
 # GoogleTest: tests only. Always built from source: a system copy may use another standard library (libstdc++ vs
