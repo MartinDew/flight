@@ -83,13 +83,13 @@ JobFrame<T> job_body(Task<T> task) {
 // Frame for work nobody will collect: no refcount or state word, it frees itself at the end like a dropped Job.
 struct DetachedFrame {
 	struct promise_type {
-		DetachedFrame get_return_object() noexcept {
+		inline DetachedFrame get_return_object() noexcept {
 			return { std::coroutine_handle<promise_type>::from_promise(*this) };
 		}
-		std::suspend_always initial_suspend() const noexcept { return {}; }
-		std::suspend_never final_suspend() const noexcept { return {}; }
-		void return_void() const noexcept {}
-		[[noreturn]] void unhandled_exception() const noexcept {
+		inline std::suspend_always initial_suspend() const noexcept { return {}; }
+		inline std::suspend_never final_suspend() const noexcept { return {}; }
+		inline void return_void() const noexcept {}
+		[[noreturn]] inline void unhandled_exception() const noexcept {
 			std::println(std::cerr, "flight: an exception from fire_and_forget work was never read");
 			std::terminate();
 		}
