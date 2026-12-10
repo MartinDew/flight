@@ -7,6 +7,7 @@ package("flight")
     add_urls("https://github.com/MartinDew/flight/archive/refs/tags/$(version).tar.gz",
              "https://github.com/MartinDew/flight.git")
     add_versions("v0.1.0", "3591d785abf498570cfd70d131fbfdc61302f21b2f9c222530114098dab4655c")
+    add_versions("v0.1.1", "402a68172acdb2120ea67b81d1430e5efb714f2e09fcc65889cf030b0802faa4")
 
     add_configs("shared", {description = "Build shared library.", default = false, type = "boolean", readonly = true})
 
