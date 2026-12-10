@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4)
-project(flight LANGUAGES CXX)
+project(flight VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,8 +26,11 @@ target_sources(flight
         PRIVATE
         src/scheduler.cpp
         src/sync.cpp
-        inc/flight/defs.h
         PUBLIC
+        FILE_SET HEADERS
+        BASE_DIRS inc
+        FILES
+        inc/flight/defs.h
         FILE_SET CXX_MODULES
         BASE_DIRS src
         FILES
@@ -40,7 +43,7 @@ target_sources(flight
         src/when_all.cppm)
 
 # Public headers live in inc/ (included as <flight/...>); make them available to anything that links flight.
-target_include_directories(flight PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+add_library(flight::flight ALIAS flight)
 target_link_libraries(flight PUBLIC max0x7ba::atomic_queue Threads::Threads)
 
 # FLIGHT_API in inc/flight/defs.h: export when building shared, no decoration when static.
@@ -61,4 +64,34 @@ endif ()
 
 if (FLIGHT_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif ()
+
+option(FLIGHT_INSTALL "Generate install rules and the flight CMake package" ${PROJECT_IS_TOP_LEVEL})
+
+if (FLIGHT_INSTALL)
+    include(GNUInstallDirs)
+    include(CMakePackageConfigHelpers)
+
+    set(FLIGHT_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/flight)
+
+    install(TARGETS flight
+            EXPORT flightTargets
+            FILE_SET HEADERS
+            FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_LIBDIR}/cxx/miu/flight)
+    install(EXPORT flightTargets
+            NAMESPACE flight::
+            DESTINATION ${FLIGHT_INSTALL_CMAKEDIR}
+            CXX_MODULES_DIRECTORY cxx-modules)
+
+    write_basic_package_version_file(
+            ${CMAKE_CURRENT_BINARY_DIR}/flightConfigVersion.cmake
+            COMPATIBILITY SameMajorVersion)
+    configure_package_config_file(
+            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/flightConfig.cmake.in
+            ${CMAKE_CURRENT_BINARY_DIR}/flightConfig.cmake
+            INSTALL_DESTINATION ${FLIGHT_INSTALL_CMAKEDIR})
+    install(FILES
+            ${CMAKE_CURRENT_BINARY_DIR}/flightConfig.cmake
+            ${CMAKE_CURRENT_BINARY_DIR}/flightConfigVersion.cmake
+            DESTINATION ${FLIGHT_INSTALL_CMAKEDIR})
 endif ()

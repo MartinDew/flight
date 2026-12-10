@@ -1,0 +1,19 @@
+{
+  "name": "flight",
+  "version": "0.1.0",
+  "description": "C++23 coroutine job scheduler distributed as the `flight` module.",
+  "homepage": "https://github.com/MartinDew/flight",
+  "license": "MIT",
+  "supports": "!uwp & !(arm32 & windows)",
+  "dependencies": [
+    "atomic-queue",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}
