@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 4.4)
+
+# CMake 4.4 gates `import std` behind this per-release UUID, read when CXX is enabled; 4.5 made it stable.
+if (CMAKE_VERSION VERSION_LESS 4.5 AND NOT CMAKE_EXPERIMENTAL_CXX_IMPORT_STD)
+    set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "f35a9ac6-8463-4d38-8eec-5d6008153e7d")
+endif ()
 project(flight VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
