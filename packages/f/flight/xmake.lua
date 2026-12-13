@@ -46,8 +46,8 @@ package("flight")
         -- xmake finds package modules only through modules/<dir>/*.meta-info, not CMake's lib/cxx/miu.
         local modulesdir = path.join(package:installdir(), "modules", "flight")
         for _, file in ipairs(os.files(path.join(package:installdir("lib"), "cxx", "miu", "flight", "*.cppm"))) do
-            os.cp(file, modulesdir .. "/")
             local source = io.readfile(file):gsub("//[^\n]*", "")
+            os.mv(file, modulesdir .. "/")
             local name = source:match("export%s+module%s+([%w_.:]+)%s*;") or source:match("module%s+([%w_.:]+)%s*;")
             json.savefile(path.join(modulesdir, path.basename(file) .. ".meta-info"),
                           {name = name, file = path.join("flight", path.filename(file)),
