@@ -103,6 +103,12 @@ DetachedFrame detached_body(Task<T> task) {
 	co_await std::move(task);
 }
 
+} //namespace detail
+
+} //namespace flight
+
+namespace flight::detail {
+
 // Builds a Job from its frame. A friend class, not a friend function template: GCC drops the latter's friendship
 // when an importer's module interface completes Job<T> and another unit instantiates start_job.
 struct JobAccess {
@@ -110,7 +116,9 @@ struct JobAccess {
 	static Job<T> make(std::coroutine_handle<JobPromise<T>> handle) noexcept;
 };
 
-} //namespace detail
+} //namespace flight::detail
+
+export namespace flight {
 
 // A running task: co_await it in a coroutine; in plain code, poll done()/result() or block with wait().
 // Dropping it doesn't stop the task; an exception nobody reads calls std::terminate.
@@ -203,12 +211,20 @@ public:
 	}
 };
 
-namespace detail {
+} //namespace flight
+
+namespace flight::detail {
 
 template <class T>
 Job<T> JobAccess::make(std::coroutine_handle<JobPromise<T>> handle) noexcept {
 	return Job<T> { handle };
 }
+
+} //namespace flight::detail
+
+export namespace flight {
+
+namespace detail {
 
 // Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
 template <class T, class Launch>
