@@ -2,6 +2,7 @@
 
 import std;
 import flight;
+import flight_tests.job_holder;
 
 namespace {
 
@@ -717,6 +718,13 @@ TEST(JobDeathTest, WaitOnAWorkerAsserts) {
 			},
 			"would block a worker thread"
 	);
+}
+
+TEST(Job, CompletedInAnImporterInterface) {
+	Scheduler scheduler { small_pool() };
+	flight_tests::JobHolder holder;
+	holder.start(scheduler, 7);
+	EXPECT_EQ(holder.job.wait().value, 7);
 }
 
 TEST(JobDeathTest, DroppedJobExceptionTerminates) {

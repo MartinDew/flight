@@ -1,6 +1,7 @@
 include(GoogleTest)
 
-add_executable(flight_scheduler_tests test_scheduler.cpp)
+add_executable(flight_scheduler_tests test_scheduler.cpp job_holder.cpp)
+target_sources(flight_scheduler_tests PRIVATE FILE_SET CXX_MODULES FILES job_holder.cppm)
 target_link_libraries(flight_scheduler_tests PRIVATE flight GTest::gtest_main)
 flight_apply_flags(flight_scheduler_tests)
 
