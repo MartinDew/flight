@@ -103,9 +103,12 @@ DetachedFrame detached_body(Task<T> task) {
 	co_await std::move(task);
 }
 
-// Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
-template <class T, class Launch>
-Job<T> start_job(Task<T> task, Launch&& launch);
+// Builds a Job from its frame. A friend class, not a friend function template: GCC drops the latter's friendship
+// when an importer's module interface completes Job<T> and another unit instantiates start_job.
+struct JobAccess {
+	template <class T>
+	static Job<T> make(std::coroutine_handle<JobPromise<T>> handle) noexcept;
+};
 
 } //namespace detail
 
@@ -126,8 +129,7 @@ private:
 			detail::JobPromise<T>::release(std::exchange(_handle, {}));
 	}
 
-	template <class U, class Launch>
-	friend Job<U> detail::start_job(Task<U> task, Launch&& launch);
+	friend struct detail::JobAccess;
 
 public:
 	Job() noexcept = default;
@@ -203,11 +205,17 @@ public:
 
 namespace detail {
 
+template <class T>
+Job<T> JobAccess::make(std::coroutine_handle<JobPromise<T>> handle) noexcept {
+	return Job<T> { handle };
+}
+
+// Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
 template <class T, class Launch>
 Job<T> start_job(Task<T> task, Launch&& launch) {
 	fassert(task.valid(), "starting a Job from an empty Task");
 	JobFrame<T> frame = job_body(std::move(task));
-	Job<T> job { frame.handle };
+	Job<T> job = JobAccess::make(frame.handle);
 	std::forward<Launch>(launch)(std::coroutine_handle<> { frame.handle });
 	return job;
 }
