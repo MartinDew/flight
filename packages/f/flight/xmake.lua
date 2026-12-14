@@ -13,8 +13,11 @@ package("flight")
     add_deps("cmake >=4.4", "ninja")
 
     on_check(function (package)
-        assert(package:has_tool("cxx", "gcc", "clang", "cl") or package:has_tool("cxx", "gxx", "clangxx"),
-               "flight needs a C++23 `import std` capable toolchain")
+        -- gcc defines __cpp_modules only under -fmodules-ts; other compilers define it unconditionally.
+        local snippet = {test = "#ifndef __cpp_modules\n#error no modules\n#endif\nint main() {}"}
+        local supported = package:check_cxxsnippets(snippet, {configs = {languages = "c++23"}})
+                          or package:check_cxxsnippets(snippet, {configs = {languages = "c++23", force = {cxxflags = "-fmodules-ts"}}})
+        assert(supported, "flight needs a C++23 compiler with module support")
     end)
 
     on_load(function (package)
