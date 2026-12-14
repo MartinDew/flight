@@ -8,6 +8,7 @@ package("flight")
              "https://github.com/MartinDew/flight.git")
     add_versions("v0.1.0", "3591d785abf498570cfd70d131fbfdc61302f21b2f9c222530114098dab4655c")
     add_versions("v0.1.1", "402a68172acdb2120ea67b81d1430e5efb714f2e09fcc65889cf030b0802faa4")
+    add_versions("v0.1.2", "b7f8c06b9a5bfca8b08fd182dcb92e788ce50927634e2dff550828ac1e7ed25f")
 
     add_deps("cmake >=4.4", "ninja")
 
