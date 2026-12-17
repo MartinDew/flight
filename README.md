@@ -10,9 +10,9 @@ A small C++23 coroutine job system, built as a C++ module (`import flight;`). It
 
 ## Requirements
 
-- CMake 4.4 or newer
-- Ninja (modules and `import std;` need the Ninja generator)
-- A C++23 compiler with `import std;` support. CI covers GCC 16, Clang 23 (libc++), MSVC, clang-cl and Apple/Homebrew Clang.
+- CMake 3.28 or newer
+- Ninja (C++ modules need the Ninja generator)
+- A C++23 compiler with C++20 module support (`<print>` is used internally). CI covers GCC 16, Clang 23, MSVC, clang-cl and Apple/Homebrew Clang.
 - Python 3 (only for the helper scripts in `tools/`)
 
 Dependencies (atomic_queue, and GoogleTest for tests) are fetched by CMake automatically.
@@ -46,7 +46,7 @@ add_subdirectory(flight)
 target_link_libraries(my_app PRIVATE flight)
 ```
 
-Your project must also use the Ninja generator and enable `import std;` (`CMAKE_CXX_MODULE_STD`) with C++23.
+Your project must also use the Ninja generator with C++23. `import std;` is optional: flight uses ordinary standard headers internally.
 
 ## Usage
 
@@ -57,7 +57,8 @@ A `Task<T>` is a recipe: a coroutine that does nothing until something starts it
 - **Not at all**: fire and forget with `scheduler.fire_and_forget(...)`.
 
 ```cpp
-import std;
+#include <print>
+
 import flight;
 
 flight::Task<int> load_asset(int id) {

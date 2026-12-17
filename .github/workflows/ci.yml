@@ -48,7 +48,6 @@ jobs:
             cxx: g++
 
           # ── Linux (Clang, libc++) ─────────────────────────────────────────
-          # CMake's `import std` supports Clang only together with libc++.
           - name: Linux Clang
             os: ubuntu-24.04
             cc: clang-23
@@ -75,7 +74,7 @@ jobs:
             cc: clang-cl
             cxx: clang-cl
 
-          # ── macOS (Homebrew LLVM, libc++; Apple Clang can't `import std`) ──
+          # ── macOS (Homebrew LLVM, libc++) ──
           - name: macOS LLVM
             os: macos-latest
             cc: brew-clang
@@ -88,7 +87,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ── CMake 4.4+ and Ninja ──────────────────────────────────────────────
+      # ── CMake and Ninja ──────────────────────────────────────────────
       - name: Setup cmake
         uses: lukka/get-cmake@latest
         with:
@@ -134,10 +133,6 @@ jobs:
           echo "CC=$LLVM/bin/clang" >> "$GITHUB_ENV"
           echo "CXX=$LLVM/bin/clang++" >> "$GITHUB_ENV"
           echo "LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -lunwind -Wl,-rpath,$LLVM/lib/c++" >> "$GITHUB_ENV"
-          # CMake asks clang -print-file-name for it, which misses Homebrew's lib/c++ layout.
-          MODULES_JSON="$(find "$LLVM/" -name 'libc++.modules.json' | head -n 1)"
-          test -n "$MODULES_JSON"
-          echo "FLIGHT_CMAKE_EXTRA=-DCMAKE_CXX_STDLIB_MODULES_JSON=$MODULES_JSON" >> "$GITHUB_ENV"
 
       - name: Select compilers
         if: runner.os != 'macOS'
@@ -156,7 +151,6 @@ jobs:
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=${{ matrix.mode }}
           -DBUILD_SHARED_LIBS=${{ matrix.config.shared && 'ON' || 'OFF' }}
-          $FLIGHT_CMAKE_EXTRA
 
       # -k 0: keep going so one run reports every failing file, not just the first.
       - name: Build

@@ -1,6 +1,9 @@
+module;
+
+#include <coroutine>
+
 module flight_tests.job_holder;
 
-import std;
 import flight;
 
 namespace flight_tests {

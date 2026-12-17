@@ -1,7 +1,16 @@
-export module flight:task;
+module;
 
-import std;
-import :assert;
+#include <concepts>
+#include <coroutine>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
+#include "flight/assert.h"
+
+export module flight:task;
 
 export namespace flight {
 
@@ -45,7 +54,7 @@ public:
 	T& get() & {
 		if (_exception)
 			std::rethrow_exception(_exception);
-		fassert(_has_value, "Result read before the task completed");
+		FLIGHT_ASSERT(_has_value, "Result read before the task completed");
 		return _value;
 	}
 
@@ -65,7 +74,7 @@ public:
 	T& get() {
 		if (_exception)
 			std::rethrow_exception(_exception);
-		fassert(_value != nullptr, "Result read before the task completed");
+		FLIGHT_ASSERT(_value != nullptr, "Result read before the task completed");
 		return *_value;
 	}
 
@@ -182,7 +191,7 @@ public:
 			}
 			decltype(auto) await_resume() { return handle.promise().result.take(); }
 		};
-		fassert(valid(), "co_await on an empty Task");
+		FLIGHT_ASSERT(valid(), "co_await on an empty Task");
 		return Awaiter { _handle };
 	}
 };

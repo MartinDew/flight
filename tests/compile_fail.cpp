@@ -1,5 +1,6 @@
 // Each FLIGHT_CF_* case must fail to compile; with none defined the file must build (the control case).
-import std;
+#include <atomic>
+
 import flight;
 
 #if defined(FLIGHT_CF_RVALUE_REFERENCE)

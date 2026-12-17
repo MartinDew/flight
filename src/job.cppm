@@ -1,13 +1,19 @@
 module;
 
+#include <atomic>
+#include <coroutine>
 #include <cstdint>
+#include <exception>
+#include <iostream>
+#include <print>
+#include <type_traits>
+#include <utility>
 
+#include "flight/assert.h"
 #include "flight/defs.h"
 
 export module flight:job;
 
-import std;
-import :assert;
 import :task;
 
 export namespace flight {
@@ -165,9 +171,9 @@ public:
 
 	// The task's value, or rethrows its exception. Only once, and only after done().
 	T result() {
-		fassert(done(), "Job::result() before the job is done; check done() or co_await it");
+		FLIGHT_ASSERT(done(), "Job::result() before the job is done; check done() or co_await it");
 		detail::JobPromise<T>& promise = _handle.promise();
-		fassert(!promise.observed, "Job::result() read twice");
+		FLIGHT_ASSERT(!promise.observed, "Job::result() read twice");
 		promise.observed = true;
 		return promise.result.take();
 	}
@@ -175,13 +181,13 @@ public:
 	// Blocks the calling thread until the job is done, then returns result(). The plain-code counterpart of
 	// co_await: never call it on a worker thread, where it would hold the worker hostage.
 	T wait() {
-		fassert(!detail::on_worker_thread(), "Job::wait() would block a worker thread; co_await the job instead");
-		fassert(valid(), "wait() on an empty Job");
+		FLIGHT_ASSERT(!detail::on_worker_thread(), "Job::wait() would block a worker thread; co_await the job instead");
+		FLIGHT_ASSERT(valid(), "wait() on an empty Job");
 		std::atomic<uintptr_t>& state = _handle.promise().state;
 		for (uintptr_t seen = state.load(std::memory_order_acquire); seen != detail::JOB_DONE;
 			 seen = state.load(std::memory_order_acquire))
 		{
-			fassert(seen == detail::JOB_RUNNING, "Job::wait() on a Job a coroutine is already awaiting");
+			FLIGHT_ASSERT(seen == detail::JOB_RUNNING, "Job::wait() on a Job a coroutine is already awaiting");
 			state.wait(seen, std::memory_order_acquire);
 		}
 		return result();
@@ -201,12 +207,12 @@ public:
 						std::memory_order_release,
 						std::memory_order_acquire
 				);
-				fassert(suspended || expected == detail::JOB_DONE, "a Job can be awaited only once");
+				FLIGHT_ASSERT(suspended || expected == detail::JOB_DONE, "a Job can be awaited only once");
 				return suspended;
 			}
 			T await_resume() { return job.result(); }
 		};
-		fassert(valid(), "co_await on an empty Job");
+		FLIGHT_ASSERT(valid(), "co_await on an empty Job");
 		return Awaiter { *this };
 	}
 };
@@ -229,7 +235,7 @@ namespace detail {
 // Builds a job around task and hands its first resumption to launch, which picks the thread it starts on.
 template <class T, class Launch>
 Job<T> start_job(Task<T> task, Launch&& launch) {
-	fassert(task.valid(), "starting a Job from an empty Task");
+	FLIGHT_ASSERT(task.valid(), "starting a Job from an empty Task");
 	JobFrame<T> frame = job_body(std::move(task));
 	Job<T> job = JobAccess::make(frame.handle);
 	std::forward<Launch>(launch)(std::coroutine_handle<> { frame.handle });

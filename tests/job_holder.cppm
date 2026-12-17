@@ -1,7 +1,8 @@
 // An importer whose interface completes Job<T> while another unit instantiates start_job for it.
+module;
+
 export module flight_tests.job_holder;
 
-import std;
 import flight;
 
 export namespace flight_tests {

@@ -1,13 +1,24 @@
 module;
 
+#include <atomic>
+#include <concepts>
+#include <coroutine>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
+#include "flight/assert.h"
 #include "flight/defs.h"
 
 export module flight:sync;
 
-import std;
-import :assert;
 import :task;
 import :job;
 import :scheduler;
@@ -173,7 +184,7 @@ class JobGraph {
 				if (--pending[successor->index] == 0)
 					ready.push_back(successor);
 		}
-		fassert(visited == _nodes.size(), "JobGraph has a dependency cycle");
+		FLIGHT_ASSERT(visited == _nodes.size(), "JobGraph has a dependency cycle");
 	}
 
 	FLIGHT_API Task<void> _run(Scheduler& scheduler, Priority priority);
@@ -211,13 +222,13 @@ public:
 	JobGraph(const JobGraph&) = delete;
 	JobGraph& operator=(const JobGraph&) = delete;
 	inline ~JobGraph() {
-		fassert(!_started || _remaining.load(std::memory_order_acquire) == 0, "JobGraph destroyed while running");
+		FLIGHT_ASSERT(!_started || _remaining.load(std::memory_order_acquire) == 0, "JobGraph destroyed while running");
 	}
 
 	template <class F>
 		requires std::invocable<F&>
 	JobNode<detail::node_result_t<F>> add(F f) {
-		fassert(!_started, "JobGraph::add after run");
+		FLIGHT_ASSERT(!_started, "JobGraph::add after run");
 		using R = detail::node_result_t<F>;
 		auto node = std::make_unique<detail::NodeImpl<R>>();
 		node->graph = this;
@@ -240,10 +251,10 @@ public:
 };
 
 inline void JobNodeBase::precede(const JobNodeBase& next) const {
-	fassert(_node != nullptr && next._node != nullptr, "precede on an empty JobNode");
-	fassert(_node->graph == next._node->graph, "precede between nodes of different graphs");
-	fassert(_node != next._node, "a node can't precede itself");
-	fassert(!_node->graph->_started, "precede after the graph started");
+	FLIGHT_ASSERT(_node != nullptr && next._node != nullptr, "precede on an empty JobNode");
+	FLIGHT_ASSERT(_node->graph == next._node->graph, "precede between nodes of different graphs");
+	FLIGHT_ASSERT(_node != next._node, "a node can't precede itself");
+	FLIGHT_ASSERT(!_node->graph->_started, "precede after the graph started");
 	_node->successors.push_back(next._node);
 	++next._node->dependency_count;
 }
