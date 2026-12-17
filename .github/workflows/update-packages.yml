@@ -1,0 +1,55 @@
+name: Update packages
+
+# When a version tag is pushed, pin its tarball hashes in the xrepo recipe and vcpkg port and open a PR.
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Pin hashes for the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          curl -fsSL "https://github.com/${{ github.repository }}/archive/refs/tags/${TAG}.tar.gz" -o src.tar.gz
+          SHA256="$(sha256sum src.tar.gz | cut -d' ' -f1)"
+          SHA512="$(sha512sum src.tar.gz | cut -d' ' -f1)"
+
+          # xrepo: add the version line once, after the newest existing one.
+          XMAKE=packages/f/flight/xmake.lua
+          if ! grep -q "add_versions(\"${TAG}\"" "$XMAKE"; then
+            LAST="$(grep -n 'add_versions(' "$XMAKE" | tail -n1 | cut -d: -f1)"
+            sed -i "${LAST}a\\    add_versions(\"${TAG}\", \"${SHA256}\")" "$XMAKE"
+          fi
+
+          # vcpkg: the port builds v\${VERSION}, so both fields move together.
+          sed -i -E "s/\"version\": \"[^\"]*\"/\"version\": \"${VERSION}\"/" packages/vcpkg/ports/flight/vcpkg.json
+          sed -i -E "s/SHA512 [0-9a-f]+/SHA512 ${SHA512}/" packages/vcpkg/ports/flight/portfile.cmake
+
+          CMAKE_VERSION="$(sed -nE 's/^project\(flight VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)"
+          if [ "$CMAKE_VERSION" != "$VERSION" ]; then
+            echo "::warning::CMakeLists.txt is at ${CMAKE_VERSION}, tag is ${VERSION}"
+          fi
+
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: packages/${{ github.ref_name }}
+          base: main
+          commit-message: Fill in ${{ github.ref_name }} package hashes
+          title: Fill in ${{ github.ref_name }} package hashes
+          body: Generated from the `${{ github.ref_name }}` tag by the Update packages workflow.
+          delete-branch: true
