@@ -24,9 +24,9 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          curl -fsSL "https://github.com/${{ github.repository }}/archive/refs/tags/${TAG}.tar.gz" -o src.tar.gz
-          SHA256="$(sha256sum src.tar.gz | cut -d' ' -f1)"
-          SHA512="$(sha512sum src.tar.gz | cut -d' ' -f1)"
+          curl -fsSL "https://github.com/${{ github.repository }}/archive/refs/tags/${TAG}.tar.gz" -o "$RUNNER_TEMP/src.tar.gz"
+          SHA256="$(sha256sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)"
+          SHA512="$(sha512sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)"
 
           # xrepo: add the version line once, after the newest existing one.
           XMAKE=packages/f/flight/xmake.lua
