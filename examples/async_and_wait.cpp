@@ -1,5 +1,10 @@
-import std;
-import std.compat;
+#include <atomic>
+#include <chrono>
+#include <coroutine>
+#include <cstddef>
+#include <iostream>
+#include <thread>
+
 import flight;
 
 static std::atomic_bool flag { false };

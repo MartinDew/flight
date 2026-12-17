@@ -1,13 +1,21 @@
 module;
 
+#include <concepts>
+#include <coroutine>
 #include <cstdint>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <tuple>
+#include <utility>
+#include <variant>
+#include <vector>
 
+#include "flight/assert.h"
 #include "flight/defs.h"
 
 export module flight:scheduler;
 
-import std;
-import :assert;
 import :task;
 import :job;
 import :when_all;
@@ -87,7 +95,7 @@ public:
 	// A result is discarded; an exception the work throws calls std::terminate.
 	template <class T>
 	void fire_and_forget(Priority priority, Task<T> task) {
-		fassert(task.valid(), "fire_and_forget: empty Task");
+		FLIGHT_ASSERT(task.valid(), "fire_and_forget: empty Task");
 		_dispatch(detail::detached_body(std::move(task)).handle, priority);
 	}
 

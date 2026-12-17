@@ -1,11 +1,20 @@
 module;
 
 #include <atomic_queue/atomic_queue.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <coroutine>
+#include <cstddef>
 #include <cstdint>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <thread>
+
+#include "flight/assert.h"
 
 module flight;
-
-import std;
 
 namespace flight {
 
@@ -185,7 +194,7 @@ Scheduler::Scheduler(const Config& config) : _state(std::make_unique<State>(conf
 }
 
 Scheduler::~Scheduler() {
-	fassert(current_scheduler != this, "a Scheduler can't be destroyed from one of its own workers");
+	FLIGHT_ASSERT(current_scheduler != this, "a Scheduler can't be destroyed from one of its own workers");
 	_state->stop();
 	// Workers drain the queue before exiting, so this join also finishes queued work.
 	{
@@ -240,8 +249,8 @@ bool Scheduler::drop_thread() {
 }
 
 bool Scheduler::enqueue_job(std::coroutine_handle<> job, Priority priority) {
-	fassert(static_cast<bool>(job), "enqueue_job: null coroutine handle");
-	fassert(static_cast<std::size_t>(priority) < PRIORITY_COUNT, "enqueue_job: invalid Priority");
+	FLIGHT_ASSERT(static_cast<bool>(job), "enqueue_job: null coroutine handle");
+	FLIGHT_ASSERT(static_cast<std::size_t>(priority) < PRIORITY_COUNT, "enqueue_job: invalid Priority");
 	auto& queue = _state->queues[static_cast<std::size_t>(priority)];
 	const auto address = reinterpret_cast<uintptr_t>(job.address());
 	if (!queue.try_push(address)) {

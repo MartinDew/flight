@@ -1,6 +1,17 @@
+module;
+
+#include <atomic>
+#include <coroutine>
+#include <cstddef>
+#include <functional>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
 export module flight:when_all;
 
-import std;
 import :task;
 
 export namespace flight::detail {

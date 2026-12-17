@@ -241,7 +241,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if shutil.which("ninja") is None:
-        sys.exit("error: ninja not found in PATH (import std needs the Ninja generator)")
+        sys.exit("error: ninja not found in PATH (C++ modules need the Ninja generator)")
 
     names = list(available) if args.configs == "all" else [n.strip() for n in args.configs.split(",") if n.strip()]
     unknown = [n for n in names if n not in available]

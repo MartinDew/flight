@@ -1,9 +1,5 @@
-cmake_minimum_required(VERSION 4.4)
+cmake_minimum_required(VERSION 3.28)
 
-# CMake 4.4 gates `import std` behind this per-release UUID, read when CXX is enabled; 4.5 made it stable.
-if (CMAKE_VERSION VERSION_LESS 4.5 AND NOT CMAKE_EXPERIMENTAL_CXX_IMPORT_STD)
-    set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "f35a9ac6-8463-4d38-8eec-5d6008153e7d")
-endif ()
 project(flight VERSION 0.1.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -22,10 +18,6 @@ include(cmake/flags.cmake)
 
 find_package(Threads REQUIRED)
 
-# Use `import std;` (needs the Ninja generator and a std-module-capable toolchain).
-# Set after deps so third-party targets are unaffected.
-set(CMAKE_CXX_MODULE_STD ON)
-
 add_library(flight)
 target_sources(flight
         PRIVATE
@@ -35,12 +27,12 @@ target_sources(flight
         FILE_SET HEADERS
         BASE_DIRS inc
         FILES
+        inc/flight/assert.h
         inc/flight/defs.h
         FILE_SET CXX_MODULES
         BASE_DIRS src
         FILES
         src/flight.cppm
-        src/assert.cppm
         src/job.cppm
         src/scheduler.cppm
         src/sync.cppm

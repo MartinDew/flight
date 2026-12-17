@@ -1,6 +1,21 @@
 #include <gtest/gtest.h>
 
-import std;
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <coroutine>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
 import flight;
 import flight_tests.job_holder;
 

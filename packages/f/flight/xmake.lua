@@ -10,7 +10,7 @@ package("flight")
     add_versions("v0.1.1", "402a68172acdb2120ea67b81d1430e5efb714f2e09fcc65889cf030b0802faa4")
     add_versions("v0.1.2", "b7f8c06b9a5bfca8b08fd182dcb92e788ce50927634e2dff550828ac1e7ed25f")
 
-    add_deps("cmake >=4.4", "ninja")
+    add_deps("cmake >=3.28", "ninja")
 
     on_check(function (package)
         -- gcc defines __cpp_modules only under -fmodules-ts; other compilers define it unconditionally.
@@ -29,8 +29,6 @@ package("flight")
     -- atomic_queue is fetched by flight's CMake and installed next to it; xmake-repo's copy ships no CMake config.
     on_install("linux", "macosx", "windows", "mingw", function (package)
         import("core.base.json")
-        import("core.base.semver")
-        import("lib.detect.find_tool")
         import("package.tools.cmake")
 
         local configs = {
@@ -40,11 +38,6 @@ package("flight")
             "-DBUILD_SHARED_LIBS=" .. (package:config("shared") and "ON" or "OFF"),
             "-DCMAKE_BUILD_TYPE=" .. (package:is_debug() and "Debug" or "Release")
         }
-        -- CMake 4.4 still gates `import std` behind this per-release UUID; 4.5 made it stable and ignores it.
-        local cmake_tool = find_tool("cmake", {version = true})
-        if cmake_tool and cmake_tool.version and semver.compare(cmake_tool.version, "4.5") < 0 then
-            table.insert(configs, "-DCMAKE_EXPERIMENTAL_CXX_IMPORT_STD=f35a9ac6-8463-4d38-8eec-5d6008153e7d")
-        end
         cmake.install(package, configs)
 
         -- xmake finds package modules only through modules/<dir>/*.meta-info, not CMake's lib/cxx/miu.
