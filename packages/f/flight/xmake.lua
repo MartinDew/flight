@@ -11,7 +11,7 @@ package("flight")
     add_versions("v0.1.2", "b7f8c06b9a5bfca8b08fd182dcb92e788ce50927634e2dff550828ac1e7ed25f")
     add_versions("v0.2.0", "71cd62e9c5a87506591c2c50e853387eea906ded61feb188da23c4869afc967d")
 
-    add_deps("cmake >=3.28", "ninja")
+    add_deps("ninja")
 
     on_check(function (package)
         -- gcc defines __cpp_modules only under -fmodules-ts; other compilers define it unconditionally.
@@ -22,6 +22,8 @@ package("flight")
     end)
 
     on_load(function (package)
+        -- CMake older than 4.4 cannot scan C++ modules with clang-cl.
+        package:add("deps", package:has_tool("cxx", "clang_cl") and "cmake >=4.4" or "cmake >=3.28")
         if not package:config("shared") then
             package:add("defines", "FLIGHT_STATIC")
         end
