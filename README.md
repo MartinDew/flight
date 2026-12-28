@@ -10,7 +10,7 @@ A small C++23 coroutine job system, built as a C++ module (`import flight;`). It
 
 ## Requirements
 
-- CMake 3.28 or newer
+- CMake 3.28 or newer (4.4 or newer for clang-cl)
 - Ninja (C++ modules need the Ninja generator)
 - A C++23 compiler with C++20 module support (`<print>` is used internally). CI covers GCC 16, Clang 23, MSVC, clang-cl and Apple/Homebrew Clang.
 - Python 3 (only for the helper scripts in `tools/`)
@@ -26,6 +26,14 @@ ctest --test-dir build --output-on-failure
 ```
 
 Binaries land in `build/bin/`. Run the example with `build/bin/flight_scheduler_example`.
+
+### clang-cl
+
+Specifically for clang-cl, use CMake 4.4 or newer and set both compilers:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+```
 
 ### CMake options
 
